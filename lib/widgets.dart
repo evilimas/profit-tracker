@@ -18,24 +18,32 @@ extension CategoryIcon on Category {
   };
 }
 
+const saveFailedText =
+    'That could not be saved. Check that your phone has free space, '
+    'then try again.';
+
 /// Runs a change and tells the person if it could not be stored.
 /// Returns whether it worked.
-Future<bool> trySave(BuildContext context, Future<void> Function() save) async {
-  final messenger = ScaffoldMessenger.of(context);
+Future<bool> trySave(BuildContext context, Future<void> Function() save) =>
+    trySaveWith(ScaffoldMessenger.of(context), save);
+
+Future<bool> trySaveWith(
+  ScaffoldMessengerState messenger,
+  Future<void> Function() save,
+) async {
   try {
     await save();
     return true;
   } catch (_) {
-    messenger.showSnackBar(
-      const SnackBar(
-        content: Text(
-          'That could not be saved. Check that your phone has free space, '
-          'then try again.',
-        ),
-      ),
-    );
+    messenger.showSnackBar(const SnackBar(content: Text(saveFailedText)));
     return false;
   }
+}
+
+/// Closes this screen or sheet, unless the person already left it while a
+/// save was running. Popping then would close the screen underneath.
+void popIfCurrent(BuildContext context) {
+  if (ModalRoute.of(context)?.isCurrent ?? false) Navigator.of(context).pop();
 }
 
 String? amountError(String? text) =>
@@ -77,11 +85,13 @@ class DateField extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.first,
+    this.last,
   });
 
   final String label;
   final DateTime value;
   final DateTime? first;
+  final DateTime? last;
   final ValueChanged<DateTime> onChanged;
 
   @override
@@ -92,10 +102,14 @@ class DateField extends StatelessWidget {
       onTap: () async {
         final today = dateOnly(DateTime.now());
         final earliest = first ?? DateTime(2000);
-        final latest = value.isAfter(today) ? value : today;
+        final latest = last ?? (value.isAfter(today) ? value : today);
         final picked = await showDatePicker(
           context: context,
-          initialDate: value.isBefore(earliest) ? earliest : value,
+          initialDate: value.isBefore(earliest)
+              ? earliest
+              : value.isAfter(latest)
+              ? latest
+              : value,
           firstDate: earliest,
           lastDate: latest.isBefore(earliest) ? earliest : latest,
         );

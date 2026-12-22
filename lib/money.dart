@@ -2,22 +2,25 @@
 library;
 
 /// Reads what someone typed as an amount, or null when it isn't one.
-/// Accepts both 1,250.50 and 1.250,50 styles.
+///
+/// Accepts both 1,250.50 and 1.250,50 styles, and 1 250 with a space. Refuses
+/// amounts like 1,250 or 25.500, where the separator could mean either
+/// thousands or decimals, because guessing wrong is off by a thousand.
 int? parseCents(String input) {
-  final s = input.replaceAll(RegExp(r'[\s\u00A0]'), '');
-  final match = RegExp(r'^(\d{1,3}(?:([.,])\d{3})+|\d+)(?:([.,])(\d{1,2}))?$')
-      .firstMatch(s);
+  final match = RegExp(
+    r'^(\d+|[1-9]\d{0,2}(?:([ .,])\d{3})+)(?:([.,])(\d{1,2}))?$',
+  ).firstMatch(input.trim().replaceAll('\u00A0', ' '));
   if (match == null) return null;
-  final thousands = match[2];
-  if (thousands != null) {
-    final whole = match[1]!;
-    if (whole.contains(',') && whole.contains('.')) return null;
-    if (match[3] == thousands) return null;
+  final grouped = match[1]!;
+  final separator = match[2];
+  if (separator != null) {
+    final kinds = RegExp('[ .,]').allMatches(grouped).map((m) => m[0]).toSet();
+    if (kinds.length > 1 || match[3] == separator) return null;
+    if (separator != ' ' && match[3] == null) return null;
   }
-  final whole = int.tryParse(match[1]!.replaceAll(RegExp('[.,]'), ''));
+  final whole = int.tryParse(grouped.replaceAll(RegExp('[ .,]'), ''));
   if (whole == null || whole > 99999999) return null;
-  final cents = int.parse((match[4] ?? '').padRight(2, '0'));
-  return whole * 100 + cents;
+  return whole * 100 + int.parse((match[4] ?? '').padRight(2, '0'));
 }
 
 /// Splits a total into [parts] amounts that add back up exactly.

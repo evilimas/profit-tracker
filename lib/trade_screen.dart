@@ -16,20 +16,24 @@ class TradeScreen extends StatelessWidget {
 
   Future<void> _delete(BuildContext context) async {
     final messenger = ScaffoldMessenger.of(context);
-    final navigator = Navigator.of(context);
-    Trade? gone;
-    final ok = await trySave(context, () async {
-      gone = await store.delete(id);
-    });
-    if (!ok || gone == null) return;
-    navigator.pop();
+    ({Trade trade, int index})? gone;
+    final ok = await trySave(
+      context,
+      () async => gone = await store.delete(id),
+    );
+    final deleted = gone;
+    if (!ok || deleted == null) return;
+    if (context.mounted) popIfCurrent(context);
     messenger.showSnackBar(
       SnackBar(
         persist: false,
-        content: Text('Deleted ${gone!.name}'),
+        content: Text('Deleted ${deleted.trade.name}'),
         action: SnackBarAction(
           label: 'Undo',
-          onPressed: () => store.restoreTrade(gone!),
+          onPressed: () => trySaveWith(
+            messenger,
+            () => store.restoreTrade(deleted.trade, index: deleted.index),
+          ),
         ),
       ),
     );

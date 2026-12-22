@@ -69,7 +69,7 @@ class _TradeFormState extends State<TradeForm> {
     });
     if (!mounted) return;
     setState(() => _saving = false);
-    if (ok) Navigator.of(context).pop();
+    if (ok) popIfCurrent(context);
   }
 
   @override
@@ -192,6 +192,7 @@ class _TradeFormState extends State<TradeForm> {
               DateField(
                 label: 'Bought on',
                 value: _boughtOn,
+                last: widget.trade?.sale?.soldOn,
                 onChanged: (d) => setState(() => _boughtOn = d),
               ),
               gap,

@@ -13,13 +13,20 @@ void main() {
       expect(parseCents('1,250.50'), 125050);
       expect(parseCents('1.250,50'), 125050);
       expect(parseCents('1 250,50'), 125050);
-      expect(parseCents('1,250'), 125000);
+      expect(parseCents('1 250'), 125000);
     });
     test('rejects blanks, words, negatives and extra decimals', () {
       for (final bad in ['', 'abc', '-5', '1.2.3', '.', '5.1234']) {
         expect(parseCents(bad), isNull, reason: bad);
       }
     });
+  });
+
+  test('parseCents refuses amounts that could be read two ways', () {
+    // 25.500 may be a typo for 25.50, and 25 50 for 25.50.
+    for (final bad in ['25.500', '0.500', '1,250', '25 50', '0 500,10']) {
+      expect(parseCents(bad), isNull, reason: bad);
+    }
   });
 
   test('splitCents gives parts that add back up to the total', () {

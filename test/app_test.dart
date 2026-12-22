@@ -137,6 +137,56 @@ void main() {
     expect(field('Price'), findsOneWidget);
   });
 
+  testWidgets('a sale that fails to save keeps the sheet and what was typed', (
+    tester,
+  ) async {
+    await open(tester);
+    await stock();
+    await tester.pumpAndSettle();
+    await tap(tester, 'Pad');
+    await tap(tester, 'Mark as sold');
+    await tester.enterText(field('Sold for'), '45');
+    storage.failWrites = true;
+    await tap(tester, 'Save sale');
+    expect(find.textContaining('could not be saved'), findsOneWidget);
+    expect(find.text('45'), findsOneWidget);
+    storage.failWrites = false;
+    await tap(tester, 'Save sale');
+    expect(store.trades.single.isSold, isTrue);
+  });
+
+  testWidgets('going back during a slow save keeps the home screen', (
+    tester,
+  ) async {
+    await open(tester);
+    await tap(tester, 'Add a buy');
+    await tester.enterText(field('Price'), '40');
+    storage.delay = const Duration(milliseconds: 100);
+    await tester.tap(find.text('Add trade'));
+    await tester.pump();
+    await tester.pageBack();
+    await tester.pumpAndSettle(const Duration(milliseconds: 20));
+    expect(find.text('Add a buy'), findsOneWidget);
+    expect(find.text('PS5 controller'), findsOneWidget);
+  });
+
+  testWidgets('a sold trade cannot be bought after its sale date', (
+    tester,
+  ) async {
+    await open(tester);
+    final t = await stock();
+    await store.sell(t.id, Sale(cents: 1, soldOn: DateTime(2026, 1, 9)));
+    await tester.pumpAndSettle();
+    await tap(tester, 'Pad');
+    await tester.tap(find.byTooltip('Edit'));
+    await tester.pumpAndSettle();
+    await tap(tester, '1 Jan 2026');
+    final picker = tester.widget<CalendarDatePicker>(
+      find.byType(CalendarDatePicker),
+    );
+    expect(picker.lastDate, DateTime(2026, 1, 9));
+  });
+
   testWidgets('screens fit with very large text', (tester) async {
     await open(tester, textScale: 2);
     final t = await stock(cents: 123456, name: 'Limited edition PS5 console');

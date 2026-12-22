@@ -89,12 +89,12 @@ void main() {
     );
   });
 
-  test('a deleted trade can be put back', () async {
-    final id = (await buy(1, [2000])).single.id;
-    final gone = await store.delete(id);
-    expect(store.trades, isEmpty);
-    await store.restoreTrade(gone!);
-    expect(store.byId(id), isNotNull);
+  test('a deleted trade can be put back in its old place', () async {
+    final made = await buy(3, [1, 2, 3]);
+    final gone = await store.delete(made[0].id);
+    expect(store.trades, hasLength(2));
+    await store.restoreTrade(gone!.trade, index: gone.index);
+    expect(store.trades.map((t) => t.id), made.map((t) => t.id));
   });
 
   test('everything is still there after closing and reopening', () async {
@@ -116,17 +116,49 @@ void main() {
     expect(store.trades, isEmpty);
   });
 
-  test('unreadable saved data is kept aside, not overwritten', () async {
+  test('unreadable saved data is copied once before it is replaced', () async {
     storage.data[TradeStore.dataKey] = '{broken';
-    final s = await reopen();
-    expect(s.trades, isEmpty);
-    expect(s.loadFailed, isTrue);
-    expect(
-      storage.data.entries.where(
-        (e) => e.key != TradeStore.dataKey && e.value == '{broken',
-      ),
-      hasLength(1),
-    );
+    await reopen();
+    store = await reopen();
+    expect(store.loadFailed, isTrue);
+    expect(storage.data[TradeStore.dataKey], '{broken');
+    await buy(1, [2000]);
+    await buy(1, [3000]);
+    expect(store.trades, hasLength(2));
+    expect(storage.data.values.where((v) => v == '{broken'), hasLength(1));
+  });
+
+  test('restoring a backup clears the unreadable data warning', () async {
+    final backup = store.exportBackup();
+    storage.data[TradeStore.dataKey] = '{broken';
+    store = await reopen();
+    await store.importBackup(backup);
+    expect(store.loadFailed, isFalse);
+  });
+
+  test('the app still opens when storage cannot be read', () async {
+    await buy(1, [2000]);
+    storage.failReads = true;
+    store = await reopen();
+    expect(store.loadFailed, isTrue);
+    storage.failReads = false;
+    // The good data must not be replaced by an empty list.
+    await expectLater(buy(1, [1]), throwsStateError);
+    expect((await reopen()).trades, hasLength(1));
+  });
+
+  test('the currency stays when the phone language changes', () async {
+    final first = TradeStore(MemoryStorage(), defaultCurrency: 'kr');
+    await first.load();
+    storage = MemoryStorage();
+    await TradeStore(storage, defaultCurrency: 'kr').load();
+    final later = TradeStore(storage, defaultCurrency: r'$');
+    await later.load();
+    expect(later.currency, 'kr');
+    final other = await reopen();
+    await other.setCurrency(r'$');
+    await other.importBackup(first.exportBackup());
+    expect(other.currency, 'kr');
   });
 
   test('a backup restores all trades on a fresh phone', () async {

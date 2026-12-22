@@ -27,6 +27,32 @@ Future<void> showSaleSheet(
   builder: (_) => _SaleSheet(store: store, trade: trade),
 );
 
+Future<bool> _saved(Future<void> Function() change) async {
+  try {
+    await change();
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// Shown inside the sheet, because a snackbar would be hidden behind it.
+class _FailedNote extends StatelessWidget {
+  const _FailedNote();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Text(
+      saveFailedText,
+      style: TextStyle(
+        fontSize: 16,
+        color: Theme.of(context).colorScheme.error,
+      ),
+    ),
+  );
+}
+
 class _PartSheet extends StatefulWidget {
   const _PartSheet({required this.store, required this.trade, this.part});
   final TradeStore store;
@@ -44,6 +70,7 @@ class _PartSheetState extends State<_PartSheet> {
     text: widget.part == null ? '' : centsToInput(widget.part!.cents),
   );
   bool _saving = false;
+  bool _failed = false;
 
   @override
   void dispose() {
@@ -55,9 +82,11 @@ class _PartSheetState extends State<_PartSheet> {
   Future<void> _run(Future<void> Function() change) async {
     if (_saving) return;
     _saving = true;
-    final ok = await trySave(context, change);
+    final ok = await _saved(change);
     _saving = false;
-    if (mounted) Navigator.of(context).pop(ok);
+    if (!mounted) return;
+    setState(() => _failed = !ok);
+    if (ok) popIfCurrent(context);
   }
 
   void _save() {
@@ -96,6 +125,7 @@ class _PartSheetState extends State<_PartSheet> {
           currency: widget.store.currency,
         ),
         const SizedBox(height: 20),
+        if (_failed) const _FailedNote(),
         FilledButton(onPressed: _save, child: const Text('Save part')),
         if (widget.part != null) ...[
           const SizedBox(height: 8),
@@ -130,6 +160,7 @@ class _SaleSheetState extends State<_SaleSheet> {
   );
   late DateTime _soldOn = widget.trade.sale?.soldOn ?? dateOnly(DateTime.now());
   bool _saving = false;
+  bool _failed = false;
 
   @override
   void dispose() {
@@ -140,15 +171,16 @@ class _SaleSheetState extends State<_SaleSheet> {
   Future<void> _save() async {
     if (_saving || !_form.currentState!.validate()) return;
     _saving = true;
-    await trySave(
-      context,
+    final ok = await _saved(
       () => widget.store.sell(
         widget.trade.id,
         Sale(cents: parseCents(_price.text)!, soldOn: _soldOn),
       ),
     );
     _saving = false;
-    if (mounted) Navigator.of(context).pop();
+    if (!mounted) return;
+    setState(() => _failed = !ok);
+    if (ok) popIfCurrent(context);
   }
 
   @override
@@ -192,6 +224,7 @@ class _SaleSheetState extends State<_SaleSheet> {
             onChanged: (d) => setState(() => _soldOn = d),
           ),
           const SizedBox(height: 20),
+          if (_failed) const _FailedNote(),
           FilledButton(onPressed: _save, child: const Text('Save sale')),
         ],
       ),

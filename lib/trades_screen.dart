@@ -53,55 +53,84 @@ class _TradesScreenState extends State<TradesScreen> {
           icon: const Icon(Icons.add),
           label: const Text('Add a buy'),
         ),
-        body: CustomScrollView(
-          slivers: [
-            SliverToBoxAdapter(child: _Banner(store: store)),
-            if (store.loadFailed)
-              const SliverToBoxAdapter(child: _LoadFailedNote()),
-            if (store.trades.isEmpty)
-              const SliverFillRemaining(hasScrollBody: false, child: _Empty())
-            else ...[
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-                  child: Wrap(
-                    spacing: 8,
-                    children: [
-                      for (final s in _Show.values)
-                        ChoiceChip(
-                          label: Text(s.label),
-                          selected: _show == s,
-                          onSelected: (_) => setState(() => _show = s),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              if (list.isEmpty)
+        body: _StatusBarStrip(
+          child: CustomScrollView(
+            slivers: [
+              SliverToBoxAdapter(child: _Banner(store: store)),
+              if (store.loadFailed)
+                const SliverToBoxAdapter(child: _LoadFailedNote()),
+              if (store.trades.isEmpty)
+                const SliverFillRemaining(hasScrollBody: false, child: _Empty())
+              else ...[
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(
-                      _show == _Show.sold
-                          ? 'Nothing sold yet. Open a trade and mark it as '
-                                'sold.'
-                          : 'Everything you bought has been sold.',
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+                    child: Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final s in _Show.values)
+                          ChoiceChip(
+                            label: Text(s.label),
+                            selected: _show == s,
+                            onSelected: (_) => setState(() => _show = s),
+                          ),
+                      ],
                     ),
                   ),
-                )
-              else
-                SliverList.separated(
-                  itemCount: list.length,
-                  separatorBuilder: (_, _) => const Divider(indent: 68),
-                  itemBuilder: (_, i) =>
-                      _TradeRow(store: store, trade: list[i]),
                 ),
-              const SliverToBoxAdapter(child: SizedBox(height: 96)),
+                if (list.isEmpty)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(
+                        _show == _Show.sold
+                            ? 'Nothing sold yet. Open a trade and mark it as '
+                                  'sold.'
+                            : 'Everything you bought has been sold.',
+                      ),
+                    ),
+                  )
+                else
+                  SliverList.separated(
+                    itemCount: list.length,
+                    separatorBuilder: (_, _) => const Divider(indent: 68),
+                    itemBuilder: (_, i) =>
+                        _TradeRow(store: store, trade: list[i]),
+                  ),
+                const SliverToBoxAdapter(child: SizedBox(height: 96)),
+              ],
             ],
-          ],
+          ),
         ),
       );
     },
+  );
+}
+
+/// Keeps the banner colour behind the clock, so the light status icons stay
+/// readable when the list scrolls.
+class _StatusBarStrip extends StatelessWidget {
+  const _StatusBarStrip({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light,
+        child: Container(
+          height: MediaQuery.paddingOf(context).top,
+          color: Tones.of(context).banner,
+        ),
+      ),
+      Expanded(
+        child: MediaQuery.removePadding(
+          context: context,
+          removeTop: true,
+          child: child,
+        ),
+      ),
+    ],
   );
 }
 
@@ -114,45 +143,38 @@ class _Banner extends StatelessWidget {
     final tones = Tones.of(context);
     final s = Stats.of(store.trades);
     final soft = TextStyle(color: tones.onBannerSoft, fontSize: 16);
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      // The banner is dark in both themes, so the clock needs light icons.
-      value: SystemUiOverlayStyle.light,
-      child: ColoredBox(
-        color: tones.banner,
-        child: SafeArea(
-          bottom: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  s.profitCents < 0 ? 'Total loss so far' : 'Total profit',
-                  style: soft,
-                ),
-                const SizedBox(height: 4),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    formatMoney(s.profitCents, store.currency, signed: true),
-                    style: figureStyle.copyWith(
-                      fontSize: 60,
-                      color: tones.onBanner,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text('${plural(s.soldCount, 'trade')} sold', style: soft),
-                if (s.stockCount > 0)
-                  Text(
-                    '${s.stockCount} in stock, '
-                    '${formatMoney(s.stockCents, store.currency)} spent on '
-                    '${s.stockCount == 1 ? 'it' : 'them'}',
-                    style: soft,
-                  ),
-              ],
+    return ColoredBox(
+      color: tones.banner,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              s.profitCents < 0 ? 'Total loss so far' : 'Total profit',
+              style: soft,
             ),
-          ),
+            const SizedBox(height: 4),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                formatMoney(s.profitCents, store.currency, signed: true),
+                style: figureStyle.copyWith(
+                  fontSize: 60,
+                  color: tones.onBanner,
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text('${plural(s.soldCount, 'trade')} sold', style: soft),
+            if (s.stockCount > 0)
+              Text(
+                '${s.stockCount} in stock, '
+                '${formatMoney(s.stockCents, store.currency)} spent on '
+                '${s.stockCount == 1 ? 'it' : 'them'}',
+                style: soft,
+              ),
+          ],
         ),
       ),
     );

@@ -40,23 +40,30 @@ class TradeStore extends ChangeNotifier {
   /// True when saved data existed but could not be read.
   bool loadFailed = false;
 
+  /// Stored data we never managed to read, so it must not be overwritten
+  /// without keeping a copy.
+  bool _oldDataUnread = false;
+
   List<Trade> get trades => List.unmodifiable(_trades);
   String get currency => _currency;
   Trade? byId(String id) => _trades.where((t) => t.id == id).firstOrNull;
 
+  /// Never throws: the app has to open even when storage is broken.
   Future<void> load() async {
-    _currency = await _storage.read(_currencyKey) ?? defaultCurrency;
-    final raw = await _storage.read(dataKey);
-    if (raw != null) {
-      try {
-        _trades = _decode(raw);
-      } on FormatException {
-        loadFailed = true;
-        await _storage.write(
-          'unreadable-${DateTime.now().millisecondsSinceEpoch}',
-          raw,
-        );
-      }
+    try {
+      final saved = await _storage.read(_currencyKey);
+      _currency = saved ?? defaultCurrency;
+      // Kept from the first run on, so changing the phone's language later
+      // can't relabel every amount.
+      if (saved == null) await _storage.write(_currencyKey, _currency);
+    } catch (_) {
+      // The default symbol is good enough until the next launch.
+    }
+    try {
+      final raw = await _storage.read(dataKey);
+      if (raw != null) _trades = _decode(raw).trades;
+    } catch (_) {
+      loadFailed = _oldDataUnread = true;
     }
     notifyListeners();
   }
@@ -130,15 +137,17 @@ class TradeStore extends ChangeNotifier {
     ),
   );
 
-  Future<Trade?> delete(String id) async {
-    final gone = byId(id);
-    if (gone != null) {
-      await _commit(_trades.where((t) => t.id != id).toList());
-    }
-    return gone;
+  /// Returns the deleted trade and where it was, so it can be put back.
+  Future<({Trade trade, int index})?> delete(String id) async {
+    final index = _trades.indexWhere((t) => t.id == id);
+    if (index < 0) return null;
+    final trade = _trades[index];
+    await _commit([..._trades]..removeAt(index));
+    return (trade: trade, index: index);
   }
 
-  Future<void> restoreTrade(Trade trade) => _commit([..._trades, trade]);
+  Future<void> restoreTrade(Trade trade, {required int index}) =>
+      _commit([..._trades]..insert(min(index, _trades.length), trade));
 
   Future<void> setCurrency(String symbol) async {
     await _storage.write(_currencyKey, symbol);
@@ -149,28 +158,50 @@ class TradeStore extends ChangeNotifier {
   String exportBackup() => jsonEncode({
     'app': _appTag,
     'version': 1,
+    'currency': _currency,
     'trades': [for (final t in _trades) t.toJson()],
   });
 
   /// Replaces everything with the backup's trades and returns how many there
   /// are. Throws [FormatException] when the text is not one of our backups.
   Future<int> importBackup(String text) async {
-    final restored = _decode(text);
-    await _commit(restored);
-    return restored.length;
+    final backup = _decode(text);
+    await _commit(backup.trades);
+    loadFailed = false;
+    notifyListeners();
+    if (backup.currency case final currency?) await setCurrency(currency);
+    return backup.trades.length;
   }
 
-  static List<Trade> _decode(String text) {
+  static ({List<Trade> trades, String? currency}) _decode(String text) {
     try {
       final json = jsonDecode(text) as Map<String, dynamic>;
       if (json['app'] != _appTag) throw const FormatException('Not a backup');
-      return [
-        for (final t in json['trades'] as List)
-          Trade.fromJson(t as Map<String, dynamic>),
-      ];
+      return (
+        trades: [
+          for (final t in json['trades'] as List)
+            Trade.fromJson(t as Map<String, dynamic>),
+        ],
+        currency: json['currency'] as String?,
+      );
     } on TypeError {
       throw const FormatException('Not a backup');
     }
+  }
+
+  /// Copies data we could not read to its own key before it is replaced.
+  Future<void> _keepUnreadData() async {
+    final raw = await _storage.read(dataKey);
+    if (raw == null) return;
+    try {
+      _decode(raw);
+    } on FormatException {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      return _storage.write('unreadable-$now', raw);
+    }
+    // It reads fine now, so only the first attempt failed. Saving would wipe
+    // good trades that aren't on screen.
+    throw StateError('Saved trades were not loaded. Restart the app.');
   }
 
   Future<void> _change(String id, Trade Function(Trade) change) =>
@@ -180,7 +211,9 @@ class TradeStore extends ChangeNotifier {
     final before = _trades;
     _trades = next;
     try {
+      if (_oldDataUnread) await _keepUnreadData();
       await _storage.write(dataKey, exportBackup());
+      _oldDataUnread = false;
     } catch (_) {
       _trades = before;
       rethrow;
