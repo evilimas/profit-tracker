@@ -51,7 +51,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(field('Price'), '40');
     await tap(tester, 'For all 2');
-    await tap(tester, 'Add 2 trades');
+    await tap(tester, 'Add 2 items');
 
     expect(store.trades.map((t) => t.buyCents), [2000, 2000]);
     expect(find.text('PS5 controller #2'), findsOneWidget);
@@ -82,7 +82,7 @@ void main() {
   ) async {
     await open(tester);
     await tap(tester, 'Add a buy');
-    await tap(tester, 'Add trade');
+    await tap(tester, 'Add item');
     expect(find.text('Enter an amount, like 25 or 25.50'), findsOneWidget);
     expect(store.trades, isEmpty);
   });
@@ -94,7 +94,7 @@ void main() {
     await tap(tester, 'Pad');
     await tester.tap(find.byTooltip('More'));
     await tester.pumpAndSettle();
-    await tap(tester, 'Delete trade');
+    await tap(tester, 'Delete item');
     expect(store.trades, isEmpty);
     await tap(tester, 'Undo');
     expect(find.text('Pad'), findsOneWidget);
@@ -133,7 +133,7 @@ void main() {
     storage.failWrites = true;
     await tap(tester, 'Add a buy');
     await tester.enterText(field('Price'), '40');
-    await tap(tester, 'Add trade');
+    await tap(tester, 'Add item');
     expect(find.textContaining('could not be saved'), findsOneWidget);
     expect(field('Price'), findsOneWidget);
   });
@@ -163,12 +163,13 @@ void main() {
     await tap(tester, 'Add a buy');
     await tester.enterText(field('Price'), '40');
     storage.delay = const Duration(milliseconds: 100);
-    await tester.tap(find.text('Add trade'));
+    await tester.tap(find.text('Add item'));
     await tester.pump();
     await tester.pageBack();
     await tester.pumpAndSettle(const Duration(milliseconds: 20));
     expect(find.text('Add a buy'), findsOneWidget);
-    expect(find.text('PS5 controller'), findsOneWidget);
+    expect(find.text('Trades'), findsOneWidget);
+    expect(store.trades, hasLength(1));
   });
 
   testWidgets('a sold trade cannot be bought after its sale date', (
@@ -188,26 +189,97 @@ void main() {
     expect(picker.lastDate, DateTime(2026, 1, 9));
   });
 
-  testWidgets('trades next to each other have different coloured lines', (
+  testWidgets('items bought together are on one tag with one colour', (
     tester,
   ) async {
     await open(tester);
-    final made = await store.addBuys(
-      name: 'Pad',
+    Future<List<Trade>> buy(String name, int count) => store.addBuys(
+      name: name,
       category: Category.ps5Controller,
-      prices: List.filled(3, 1000),
+      prices: List.filled(count, 1000),
       boughtOn: DateTime(2026, 1, 1),
     );
+    final first = await buy('Pad', 2);
+    final second = await buy('Other', 1);
     await tester.pumpAndSettle();
     Color line(Trade t) {
       final box = tester.widget<DecoratedBox>(
-        find.byKey(ValueKey('line-${t.id}')),
+        find.byKey(ValueKey('line-${t.lotId}')),
       );
       return ((box.decoration as BoxDecoration).border! as Border).bottom.color;
     }
 
-    expect(line(made[0]), isNot(line(made[1])));
-    expect(line(made[1]), isNot(line(made[2])));
+    expect(first[0].lotId, first[1].lotId);
+    expect(line(first[0]), isNot(line(second[0])));
+    expect(find.text('Pad #1'), findsOneWidget);
+    expect(find.text('Pad #2'), findsOneWidget);
+    await tap(tester, 'Pad');
+    expect(find.text('2 items bought 1 Jan 2026, 2 still in stock'), findsOne);
+  });
+
+  testWidgets('each tab shows its own items and totals', (tester) async {
+    await open(tester);
+    Future<void> sold(String name, Category c, int cents) async {
+      final t = (await store.addBuys(
+        name: name,
+        category: c,
+        prices: [1000],
+        boughtOn: DateTime(2026, 1, 1),
+      )).single;
+      await store.sell(t.id, Sale(cents: cents, soldOn: DateTime(2026, 1, 2)));
+    }
+
+    await sold('My pad', Category.xboxController, 3000);
+    await sold('My console', Category.console, 6000);
+    await sold('My headset', Category.other, 1500);
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel(r'+$75'), findsOneWidget);
+    await tap(tester, 'Consoles');
+    expect(find.text('My console'), findsOneWidget);
+    expect(find.text('My pad'), findsNothing);
+    expect(find.bySemanticsLabel(r'+$50'), findsWidgets);
+    await tap(tester, 'Controllers');
+    expect(find.text('My pad'), findsOneWidget);
+    expect(find.text('My console'), findsNothing);
+    await tap(tester, 'Others');
+    expect(find.text('My headset'), findsOneWidget);
+  });
+
+  testWidgets('deleting the last item of a trade leads back to the list', (
+    tester,
+  ) async {
+    await open(tester);
+    await store.addBuys(
+      name: 'Pad',
+      category: Category.console,
+      prices: [1000, 1000],
+      boughtOn: DateTime(2026, 1, 1),
+    );
+    await tester.pumpAndSettle();
+    await tap(tester, 'Pad');
+    for (final name in ['Pad #1', 'Pad']) {
+      await tap(tester, name == 'Pad' ? 'Pad #2' : name);
+      await tester.tap(find.byTooltip('More'));
+      await tester.pumpAndSettle();
+      await tap(tester, 'Delete item');
+    }
+    expect(find.text('The bench is empty'), findsOneWidget);
+  });
+
+  testWidgets('an item bought separately can join another trade', (
+    tester,
+  ) async {
+    await open(tester);
+    await stock(name: 'One');
+    await stock(name: 'Two');
+    await tester.pumpAndSettle();
+    await tap(tester, 'Two');
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
+    await tap(tester, 'Move to another trade');
+    await tap(tester, 'One');
+    expect(store.trades[0].lotId, store.trades[1].lotId);
+    expect(find.text('Bought together with 1 other item'), findsOneWidget);
   });
 
   testWidgets('mark as ready, set a price and see what it would make', (
@@ -224,7 +296,7 @@ void main() {
     expect(find.text(r'You would make $30'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(find.text(r'Ready to sell, asking $50 (+$30)'), findsOneWidget);
+    expect(find.text(r'Asking $50 (+$30)'), findsOneWidget);
   });
 
   testWidgets('a part used before can be picked again', (tester) async {
@@ -258,18 +330,23 @@ void main() {
     await stock(name: 'Xbox pad');
     await tester.pumpAndSettle();
     await tap(tester, 'Ready 0');
+    await tester.tap(find.byTooltip('Search'));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'xbox');
     await tester.pumpAndSettle();
     await tap(tester, 'Add a buy');
     await tester.enterText(field('Price'), '40');
-    await tap(tester, 'Add trade');
-    expect(find.text('PS5 controller'), findsOneWidget);
+    await tap(tester, 'Add item');
+    expect(find.text('PS5 controller'), findsWidgets);
+    expect(find.text('Xbox pad'), findsOneWidget);
   });
 
   testWidgets('searching narrows the list', (tester) async {
     await open(tester);
     await stock(name: 'White one');
     await stock(name: 'Black one');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Search'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'white');
     await tester.pumpAndSettle();
@@ -283,6 +360,11 @@ void main() {
     await store.sell(t.id, Sale(cents: 5000, soldOn: DateTime.now()));
     await tester.pumpAndSettle();
     await tap(tester, 'Overview');
+    await tester.scrollUntilVisible(
+      find.text('Set a monthly goal'),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
     await tap(tester, 'Set a monthly goal');
     await tester.enterText(field('Profit you want each month'), '100');
     await tap(tester, 'Save');

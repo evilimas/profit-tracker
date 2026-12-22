@@ -4,23 +4,12 @@ import 'package:material_ui/material_ui.dart';
 
 import 'models.dart';
 import 'money.dart';
+import 'theme.dart';
 
 String shortDate(DateTime d) => DateFormat('d MMM yyyy').format(d);
 
 String plural(int n, String one, [String? many]) =>
     '$n ${n == 1 ? one : many ?? '${one}s'}';
-
-extension CategoryIcon on Category {
-  IconData get icon => switch (this) {
-    Category.console => Icons.videogame_asset_outlined,
-    Category.other => Icons.build_outlined,
-    _ => Icons.sports_esports_outlined,
-  };
-}
-
-const saveFailedText =
-    'That could not be saved. Check that your phone has free space, '
-    'then try again.';
 
 extension StageIcon on Stage {
   IconData get icon => switch (this) {
@@ -38,6 +27,10 @@ String outcomeText(int cents, String currency) => switch (cents) {
   < 0 => 'You would lose ${formatMoney(-cents, currency)}',
   _ => 'You would make ${formatMoney(cents, currency)}',
 };
+
+const saveFailedText =
+    'That could not be saved. Check that your phone has free space, '
+    'then try again.';
 
 /// Runs a change and tells the person if it could not be stored.
 /// Returns whether it worked.
@@ -62,6 +55,31 @@ Future<bool> trySaveWith(
 void popIfCurrent(BuildContext context, [Object? result]) {
   if (ModalRoute.of(context)?.isCurrent ?? false) {
     Navigator.of(context).pop(result);
+  }
+}
+
+/// Stands in for a screen whose item or trade was deleted or moved away, and
+/// closes itself once it is on top.
+class Gone extends StatefulWidget {
+  const Gone({super.key});
+
+  @override
+  State<Gone> createState() => _GoneState();
+}
+
+class _GoneState extends State<Gone> {
+  bool _closing = false;
+
+  @override
+  Widget build(BuildContext context) {
+    // Rebuilds when the route on top of this one closes.
+    if ((ModalRoute.isCurrentOf(context) ?? false) && !_closing) {
+      _closing = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) popIfCurrent(context);
+      });
+    }
+    return Scaffold(appBar: AppBar());
   }
 }
 
@@ -199,7 +217,7 @@ class EndFigure extends StatelessWidget {
   );
 }
 
-/// A white block that groups related content.
+/// A sheet of paper on the mat, for grouping related content.
 class Panel extends StatelessWidget {
   const Panel({super.key, required this.child, this.padding});
   final Widget child;
@@ -207,34 +225,78 @@ class Panel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Material(
-    color: Theme.of(context).colorScheme.surfaceContainer,
-    borderRadius: BorderRadius.circular(14),
+    color: Tones.of(context).paper,
+    borderRadius: BorderRadius.circular(3),
     clipBehavior: Clip.antiAlias,
     child: Padding(padding: padding ?? const EdgeInsets.all(16), child: child),
   );
 }
 
-/// Progress towards the monthly goal.
-class GoalBar extends StatelessWidget {
-  const GoalBar({
-    super.key,
-    required this.profitCents,
-    required this.goalCents,
-    required this.fill,
-    required this.track,
-  });
-  final int profitCents, goalCents;
-  final Color fill, track;
+/// A heading printed on the mat.
+class MatHeading extends StatelessWidget {
+  const MatHeading(this.text, {super.key});
+  final String text;
 
   @override
-  Widget build(BuildContext context) => ClipRRect(
-    borderRadius: BorderRadius.circular(4),
-    child: LinearProgressIndicator(
-      value: goalCents <= 0 ? 0 : (profitCents / goalCents).clamp(0.0, 1.0),
-      minHeight: 8,
-      color: fill,
-      backgroundColor: track,
-      semanticsLabel: 'Monthly goal',
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 28, bottom: 10),
+    child: Text(
+      text,
+      style: Theme.of(context).textTheme.titleMedium
+          ?.copyWith(color: Tones.of(context).onMat),
+    ),
+  );
+}
+
+/// Buttons kept within reach at the bottom of a screen.
+class BottomActions extends StatelessWidget {
+  const BottomActions({super.key, required this.children});
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Tones.of(context).paper,
+    child: Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              for (final (i, c) in children.indexed) ...[
+                if (i > 0) const SizedBox(width: 12),
+                Expanded(child: c),
+              ],
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// A label with an amount at the end of the line.
+class FigureRow extends StatelessWidget {
+  const FigureRow(this.label, this.value, {super.key});
+  final String label, value;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 7),
+    child: Row(
+      children: [
+        Expanded(child: Text(label, style: const TextStyle(fontSize: 17))),
+        const SizedBox(width: 12),
+        EndFigure(
+          value,
+          style: const TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w600,
+            fontFeatures: columnFigures,
+          ),
+        ),
+      ],
     ),
   );
 }

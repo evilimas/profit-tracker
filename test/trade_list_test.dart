@@ -47,6 +47,19 @@ void main() {
     expect(ids(pickTrades(trades, show: Show.sold)), 'dc');
   });
 
+  test('tabs split controllers, consoles and everything else', () {
+    final mixed = [
+      t('p', category: Category.ps5Controller),
+      t('x', category: Category.otherController),
+      t('c', category: Category.console),
+      t('o', category: Category.other),
+    ];
+    expect(ids(pickTrades(mixed, kind: Kind.all)), 'ocxp');
+    expect(ids(pickTrades(mixed, kind: Kind.controllers)), 'xp');
+    expect(ids(pickTrades(mixed, kind: Kind.consoles)), 'c');
+    expect(ids(pickTrades(mixed, kind: Kind.others)), 'o');
+  });
+
   test('search looks at name, type, note and parts, ignoring case', () {
     expect(ids(pickTrades(trades, query: 'pad B')), 'b');
     expect(ids(pickTrades(trades, query: 'CONSOLE')), 'c');

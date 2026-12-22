@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'bench.dart';
+import 'lots.dart';
 import 'models.dart';
 import 'money.dart';
 import 'store.dart';
@@ -27,6 +29,95 @@ Future<void> showSaleSheet(
   isScrollControlled: true,
   builder: (_) => _SaleSheet(store: store, trade: trade),
 );
+
+/// Lets an item that was entered on its own join the trade it belongs to.
+Future<void> showMoveSheet(
+  BuildContext context,
+  TradeStore store,
+  Trade item,
+) => showModalBottomSheet<void>(
+  context: context,
+  isScrollControlled: true,
+  builder: (_) => _MoveSheet(store: store, item: item),
+);
+
+class _MoveSheet extends StatefulWidget {
+  const _MoveSheet({required this.store, required this.item});
+  final TradeStore store;
+  final Trade item;
+
+  @override
+  State<_MoveSheet> createState() => _MoveSheetState();
+}
+
+class _MoveSheetState extends State<_MoveSheet> {
+  bool _saving = false;
+  bool _failed = false;
+
+  Future<void> _move(String? lotId) async {
+    if (_saving) return;
+    _saving = true;
+    final ok = await _saved(
+      () => widget.store.moveToLot(widget.item.id, lotId),
+    );
+    _saving = false;
+    if (!mounted) return;
+    setState(() => _failed = !ok);
+    if (ok) popIfCurrent(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final all = widget.store.trades;
+    final lots = groupLots(all.reversed.toList(), all);
+    final alone = lots.any(
+      (l) => l.id == widget.item.lotId && l.items.length == 1,
+    );
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.7,
+      ),
+      child: SheetBody(
+        title: 'Move ${widget.item.name}',
+        children: [
+          if (_failed) const _FailedNote(),
+          if (!alone)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.add),
+              title: const Text('A new trade of its own'),
+              onTap: () => _move(null),
+            ),
+          for (final l in lots)
+            if (l.id != widget.item.lotId)
+              InkWell(
+                onTap: () => _move(l.id),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Tape(l.name, tape: l.tape, size: 17),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Text(
+                        shortDate(l.boughtOn),
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+}
 
 /// Asks for one amount that can also be cleared, like a goal.
 Future<void> showAmountSheet(

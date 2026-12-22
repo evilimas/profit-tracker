@@ -1,12 +1,15 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'art.dart';
+import 'bench.dart';
+import 'lot_screen.dart';
+import 'lots.dart';
 import 'models.dart';
 import 'money.dart';
 import 'stats.dart';
 import 'store.dart';
 import 'theme.dart';
-import 'trade_form.dart';
 import 'trade_list.dart';
 import 'trade_screen.dart';
 import 'widgets.dart';
@@ -16,296 +19,492 @@ class TradesScreen extends StatefulWidget {
   final TradeStore store;
 
   @override
-  State<TradesScreen> createState() => _TradesScreenState();
+  State<TradesScreen> createState() => TradesScreenState();
 }
 
-class _TradesScreenState extends State<TradesScreen> {
+class TradesScreenState extends State<TradesScreen> {
   final _search = TextEditingController();
+  final _searchFocus = FocusNode();
+  bool _searching = false;
+  Kind _kind = Kind.all;
   Show _show = Show.all;
   SortBy _sort = SortBy.newest;
 
   TradeStore get store => widget.store;
 
+  /// Drops every filter, so something just added can't be hidden.
+  void showEverything() {
+    _search.clear();
+    setState(() {
+      _searching = false;
+      _kind = Kind.all;
+      _show = Show.all;
+    });
+  }
+
   @override
   void dispose() {
     _search.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
-  Future<void> _add() async {
-    final added = await Navigator.of(
-      context,
-    ).push(MaterialPageRoute<Object?>(builder: (_) => TradeForm(store: store)));
-    if (added != true || !mounted) return;
-    // A search or filter could hide what was just added.
-    _search.clear();
-    setState(() => _show = Show.all);
+  void _toggleSearch() {
+    setState(() => _searching = !_searching);
+    if (_searching) {
+      _searchFocus.requestFocus();
+    } else {
+      _search.clear();
+    }
   }
 
-  String get _nothingText => _search.text.trim().isNotEmpty
-      ? 'No trades match "${_search.text.trim()}".'
-      : switch (_show) {
-          Show.sold => 'Nothing sold yet. Open a trade and mark it as sold.',
-          Show.toFix => 'Nothing waiting to be fixed.',
-          Show.ready =>
-            'Nothing ready to sell. Open a trade and tap Ready to sell when '
-                'it is fixed.',
-          Show.stock => 'Everything you bought has been sold.',
-          Show.all => '',
-        };
+  String get _nothingText {
+    final query = _search.text.trim();
+    if (query.isNotEmpty) return 'Nothing matches "$query".';
+    final what = switch (_kind) {
+      Kind.all => 'Nothing',
+      Kind.controllers => 'No controllers',
+      Kind.consoles => 'No consoles',
+      Kind.others => 'Nothing else',
+    };
+    return switch (_show) {
+      Show.all => '$what here yet.',
+      Show.stock => '$what in stock.',
+      Show.toFix => '$what waiting to be fixed.',
+      Show.ready => '$what ready to sell yet.',
+      Show.sold => '$what sold yet.',
+    };
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([store, _search]),
     builder: (context, _) {
-      final list = pickTrades(
-        store.trades,
-        show: _show,
-        sort: _sort,
-        query: _search.text,
-      );
-      return Scaffold(
-        floatingActionButton: FloatingActionButton.extended(
-          onPressed: _add,
-          icon: const Icon(Icons.add),
-          label: const Text('Add a buy'),
+      final lots = sortLots(
+        groupLots(
+          pickTrades(
+            store.trades,
+            kind: _kind,
+            show: _show,
+            sort: _sort,
+            query: _search.text,
+          ),
+          store.trades,
         ),
-        body: _StatusBarStrip(
-          child: CustomScrollView(
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            slivers: [
-              SliverToBoxAdapter(child: _Banner(store: store)),
-              if (store.loadFailed)
-                const SliverToBoxAdapter(child: _LoadFailedNote()),
-              if (store.trades.isEmpty)
-                const SliverFillRemaining(hasScrollBody: false, child: _Empty())
-              else ...[
-                SliverToBoxAdapter(child: _controls(context)),
-                if (list.isEmpty)
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: Text(
-                        _nothingText,
-                        style: const TextStyle(fontSize: 17),
-                      ),
-                    ),
-                  )
-                else
+        _sort,
+      );
+      return AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light,
+        child: Mat(
+          child: SafeArea(
+            bottom: false,
+            child: CustomScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              slivers: [
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
+                  sliver: SliverToBoxAdapter(
+                    child: _Readout(store: store, kind: _kind),
+                  ),
+                ),
+                if (store.loadFailed)
+                  const SliverToBoxAdapter(child: _LoadFailedNote()),
+                if (store.trades.isEmpty)
+                  const SliverToBoxAdapter(child: _Empty())
+                else ...[
                   SliverPadding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    sliver: SliverList.separated(
-                      itemCount: list.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 12),
-                      itemBuilder: (context, i) => _TradeCard(
-                        store: store,
-                        trade: list[i],
-                        line: Tones.of(context).line(i),
+                    padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
+                    sliver: SliverToBoxAdapter(
+                      child: _KindTabs(
+                        value: _kind,
+                        onChanged: (k) => setState(() => _kind = k),
                       ),
                     ),
                   ),
-                const SliverToBoxAdapter(child: SizedBox(height: 96)),
+                  SliverToBoxAdapter(child: _filters(context)),
+                  if (lots.isEmpty)
+                    SliverPadding(
+                      padding: const EdgeInsets.all(20),
+                      sliver: SliverToBoxAdapter(
+                        child: Text(
+                          _nothingText,
+                          style: TextStyle(
+                            fontSize: 17,
+                            color: Tones.of(context).onMat,
+                          ),
+                        ),
+                      ),
+                    )
+                  else
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(14, 0, 14, 24),
+                      sliver: SliverList.separated(
+                        itemCount: lots.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 14),
+                        itemBuilder: (_, i) => _LotTag(
+                          key: ValueKey(lots[i].id),
+                          store: store,
+                          lot: lots[i],
+                        ),
+                      ),
+                    ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       );
     },
   );
 
-  Widget _controls(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Expanded(
+  Widget _filters(BuildContext context) {
+    final onMat = Tones.of(context).onMat;
+    final inKind = store.trades.where(_kind.includes).toList();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 8, 4, 8),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final s in Show.values)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: ChoiceChip(
+                            label: Text(
+                              '${s.label} ${inKind.where(s.includes).length}',
+                            ),
+                            selected: _show == s,
+                            onSelected: (_) => setState(() => _show = s),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: _searching ? 'Close search' : 'Search',
+                color: onMat,
+                icon: Icon(_searching ? Icons.close : Icons.search),
+                onPressed: _toggleSearch,
+              ),
+              PopupMenuButton<SortBy>(
+                tooltip: 'Sort',
+                iconColor: onMat,
+                icon: const Icon(Icons.swap_vert),
+                initialValue: _sort,
+                onSelected: (s) => setState(() => _sort = s),
+                itemBuilder: (_) => [
+                  for (final s in SortBy.values)
+                    PopupMenuItem(value: s, child: Text(s.label)),
+                ],
+              ),
+            ],
+          ),
+          if (_searching)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(0, 4, 10, 4),
               child: TextField(
                 controller: _search,
+                focusNode: _searchFocus,
                 textInputAction: TextInputAction.search,
-                decoration: InputDecoration(
-                  hintText: 'Search trades and parts',
-                  prefixIcon: const Icon(Icons.search),
+                decoration: const InputDecoration(
+                  hintText: 'Name, note or part',
+                  prefixIcon: Icon(Icons.search),
                   isDense: true,
-                  suffixIcon: _search.text.isEmpty
-                      ? null
-                      : IconButton(
-                          tooltip: 'Clear search',
-                          icon: const Icon(Icons.close),
-                          onPressed: _search.clear,
-                        ),
                 ),
               ),
             ),
-            const SizedBox(width: 4),
-            PopupMenuButton<SortBy>(
-              tooltip: 'Sort',
-              icon: const Icon(Icons.swap_vert),
-              initialValue: _sort,
-              onSelected: (s) => setState(() => _sort = s),
-              itemBuilder: (_) => [
-                for (final s in SortBy.values)
-                  PopupMenuItem(value: s, child: Text(s.label)),
-              ],
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              for (final s in Show.values)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text(
-                      '${s.label} ${store.trades.where(s.includes).length}',
-                    ),
-                    selected: _show == s,
-                    onSelected: (_) => setState(() => _show = s),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }
 
-/// Keeps the banner colour behind the clock, so the light status icons stay
-/// readable when the list scrolls.
-class _StatusBarStrip extends StatelessWidget {
-  const _StatusBarStrip({required this.child});
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      AnnotatedRegion<SystemUiOverlayStyle>(
-        value: SystemUiOverlayStyle.light,
-        child: Container(
-          height: MediaQuery.paddingOf(context).top,
-          color: Tones.of(context).banner,
-        ),
-      ),
-      Expanded(
-        child: MediaQuery.removePadding(
-          context: context,
-          removeTop: true,
-          child: child,
-        ),
-      ),
-    ],
-  );
-}
-
-class _Banner extends StatelessWidget {
-  const _Banner({required this.store});
+/// The multimeter at the top, showing totals for the chosen tab.
+class _Readout extends StatelessWidget {
+  const _Readout({required this.store, required this.kind});
   final TradeStore store;
+  final Kind kind;
 
   @override
   Widget build(BuildContext context) {
-    final tones = Tones.of(context);
-    final s = Stats.of(store.trades);
-    final month = Stats.of(store.trades, period: Period.month).profitCents;
-    final goal = store.goalCents;
-    final soft = TextStyle(color: tones.onBannerSoft, fontSize: 16);
-    String money(int c, {bool signed = false}) =>
-        formatMoney(c, store.currency, signed: signed);
-    return Container(
-      decoration: BoxDecoration(
-        color: tones.banner,
-        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(24)),
-      ),
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
+    final items = store.trades.where(kind.includes);
+    final s = Stats.of(items);
+    final month = Stats.of(items, period: Period.month).profitCents;
+    final goal = kind == Kind.all ? store.goalCents : null;
+    final word = s.profitCents < 0 ? 'loss' : 'profit';
+    const print = TextStyle(
+      fontSize: 15,
+      height: 1.25,
+      fontWeight: FontWeight.w600,
+      color: lcdInk,
+    );
+    Widget small(String label, int cents, {required bool signed}) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: print),
+        const SizedBox(height: 4),
+        LcdAmount(
+          cents: cents,
+          currency: store.currency,
+          height: 22,
+          signed: signed,
+        ),
+      ],
+    );
+    return Multimeter(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            s.profitCents < 0 ? 'Total loss so far' : 'Total profit',
-            style: soft,
+            kind == Kind.all
+                ? 'Total $word'
+                : '${word[0].toUpperCase()}${word.substring(1)} on '
+                      '${kind.label.toLowerCase()}',
+            style: print,
           ),
-          const SizedBox(height: 2),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              money(s.profitCents, signed: true),
-              style: figureStyle.copyWith(fontSize: 60, color: tones.onBanner),
+          const SizedBox(height: 8),
+          LcdAmount(cents: s.profitCents, currency: store.currency, height: 62),
+          if (goal != null) ...[
+            const SizedBox(height: 12),
+            LcdBar(value: goal <= 0 ? 0 : month / goal),
+            const SizedBox(height: 4),
+            Text(
+              month >= goal
+                  ? 'Goal reached this month'
+                  : '${formatMoney(goal - month, store.currency)} to go to '
+                        'your ${formatMoney(goal, store.currency)} goal',
+              style: print,
             ),
-          ),
-          const SizedBox(height: 16),
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: _BannerFigure(
-                    label: 'This month',
-                    value: money(month, signed: true),
-                  ),
+          ],
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: small('This month', month, signed: true)),
+              const SizedBox(width: 12),
+              Expanded(
+                child: small(
+                  '${s.stockCount} in stock',
+                  s.stockCents,
+                  signed: false,
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _BannerFigure(
-                    label: '${s.stockCount} in stock',
-                    value: money(s.stockCents),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Four trays moulded into the mat.
+class _KindTabs extends StatelessWidget {
+  const _KindTabs({required this.value, required this.onChanged});
+  final Kind value;
+  final ValueChanged<Kind> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      for (final k in Kind.values)
+        Expanded(
+          child: Padding(
+            padding: EdgeInsets.only(left: k.index == 0 ? 0 : 8),
+            child: _tray(context, k),
+          ),
+        ),
+    ],
+  );
+
+  Widget _tray(BuildContext context, Kind k) {
+    final tones = Tones.of(context);
+    final selected = k == value;
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: Material(
+        color: selected ? tones.paper : tones.matInset,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(8),
+          side: BorderSide(
+            color: selected
+                ? tones.holster
+                : tones.onMat.withValues(alpha: 0.22),
+            width: selected ? 3 : 1,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => onChanged(k),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(5, 9, 5, 7),
+            child: Column(
+              children: [
+                SizedBox(height: 32, child: FittedBox(child: _picture(k))),
+                const SizedBox(height: 5),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    k.label,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: selected
+                          ? Theme.of(context).colorScheme.onSurface
+                          : tones.onMat,
+                    ),
                   ),
                 ),
               ],
             ),
           ),
-          if (goal != null) ...[
-            const SizedBox(height: 16),
-            GoalBar(
-              profitCents: month,
-              goalCents: goal,
-              fill: tones.onBanner,
-              track: tones.bannerInset,
-            ),
-            const SizedBox(height: 6),
-            Text(
-              month >= goal
-                  ? 'You reached your ${money(goal)} goal this month'
-                  : '${money(goal - month)} to go to your ${money(goal)} goal',
-              style: soft,
-            ),
-          ],
-        ],
+        ),
       ),
     );
   }
+
+  Widget _picture(Kind k) => switch (k) {
+    Kind.all => const SizedBox(
+      width: 70,
+      height: 42,
+      child: Stack(
+        children: [
+          Positioned(
+            right: 0,
+            top: 0,
+            child: ItemArt(Category.console, width: 56),
+          ),
+          Positioned(
+            left: 0,
+            bottom: 0,
+            child: ItemArt(Category.ps4Controller, width: 42),
+          ),
+        ],
+      ),
+    ),
+    Kind.controllers => const ItemArt(Category.ps5Controller),
+    Kind.consoles => const ItemArt(Category.console),
+    Kind.others => const ItemArt(Category.other),
+  };
 }
 
-class _BannerFigure extends StatelessWidget {
-  const _BannerFigure({required this.label, required this.value});
-  final String label, value;
+/// One trade: a paper tag held on by its tape, with every item bought
+/// together on it. The tape colour belongs to the trade.
+class _LotTag extends StatelessWidget {
+  const _LotTag({super.key, required this.store, required this.lot});
+  final TradeStore store;
+  final Lot lot;
+
+  void _open(BuildContext context, Widget screen) =>
+      Navigator.of(context)
+          .push(MaterialPageRoute<void>(builder: (_) => screen));
 
   @override
   Widget build(BuildContext context) {
-    final tones = Tones.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: tones.bannerInset,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: TextStyle(color: tones.onBannerSoft, fontSize: 15),
-          ),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              value,
-              style: figureStyle.copyWith(fontSize: 24, color: tones.onBanner),
+    final single = lot.items.length == 1;
+    final colour = Tones.of(context).tape(lot.tape);
+    void openLot() => _open(
+      context,
+      single
+          ? TradeScreen(store: store, id: lot.items.first.id)
+          : LotScreen(store: store, id: lot.id),
+    );
+    return Stack(
+      children: [
+        Positioned.fill(
+          top: 12,
+          child: DecoratedBox(
+            key: ValueKey('line-${lot.id}'),
+            decoration: BoxDecoration(
+              color: Tones.of(context).paper,
+              border: Border(bottom: BorderSide(color: colour, width: 6)),
             ),
+          ),
+        ),
+        Material(
+          type: MaterialType.transparency,
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Semantics(
+                  button: true,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: openLot,
+                    child: _LotHeader(store: store, lot: lot),
+                  ),
+                ),
+                for (final (i, t) in lot.shown.indexed) ...[
+                  if (i > 0)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 14),
+                      child: Dashes(),
+                    ),
+                  ItemRow(
+                    store: store,
+                    item: t,
+                    title: single ? t.category.label : t.name,
+                    onTap: () =>
+                        _open(context, TradeScreen(store: store, id: t.id)),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _LotHeader extends StatelessWidget {
+  const _LotHeader({required this.store, required this.lot});
+  final TradeStore store;
+  final Lot lot;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final muted = TextStyle(fontSize: 15, color: scheme.onSurfaceVariant);
+    final many = lot.items.length > 1;
+    final hidden = lot.items.length - lot.shown.length;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Align(
+            alignment: Alignment.topLeft,
+            child: Padding(
+              padding: const EdgeInsets.only(right: 20),
+              child: Tape(lot.name, tape: lot.tape),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${many ? '${lot.items.length} items, bought' : 'Bought'} '
+                  '${shortDate(lot.boughtOn)}'
+                  '${hidden > 0 ? ' ($hidden not shown)' : ''}',
+                  style: muted,
+                ),
+              ),
+              if (many) ...[
+                const SizedBox(width: 8),
+                LotFigure(store: store, lot: lot, size: 20),
+                Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
+              ],
+            ],
           ),
         ],
       ),
@@ -313,139 +512,114 @@ class _BannerFigure extends StatelessWidget {
   }
 }
 
-/// One trade as its own card. The thick coloured [line] underneath changes
-/// from one card to the next, so neighbours are easy to tell apart.
-class _TradeCard extends StatelessWidget {
-  const _TradeCard({
+/// What a whole trade has made so far, or cost while nothing is sold.
+class LotFigure extends StatelessWidget {
+  const LotFigure({
+    super.key,
     required this.store,
-    required this.trade,
-    required this.line,
+    required this.lot,
+    required this.size,
   });
   final TradeStore store;
-  final Trade trade;
-  final Color line;
+  final Lot lot;
+  final double size;
 
-  String get _detail {
-    if (trade.isSold) return 'Sold ${shortDate(trade.sale!.soldOn)}';
-    final days = trade.daysInStock(DateTime.now());
-    return days <= 0 ? 'Bought today' : 'In stock ${plural(days, 'day')}';
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final started = lot.soldCount > 0;
+    return EndFigure(
+      started
+          ? formatMoney(lot.profitCents, store.currency, signed: true)
+          : formatMoney(lot.costCents, store.currency),
+      style: figureStyle.copyWith(
+        fontSize: size,
+        color: Tones.of(context)
+            .text(started ? lot.profitCents : 0, scheme.onSurface),
+      ),
+    );
+  }
+}
+
+/// One item inside a trade.
+class ItemRow extends StatelessWidget {
+  const ItemRow({
+    super.key,
+    required this.store,
+    required this.item,
+    required this.title,
+    required this.onTap,
+  });
+  final TradeStore store;
+  final Trade item;
+  final String title;
+  final VoidCallback onTap;
+
+  String get _status {
+    if (item.isSold) return 'Sold ${shortDate(item.sale!.soldOn)}';
+    final days = item.daysInStock(DateTime.now());
+    final age = days <= 0 ? '' : ', ${plural(days, 'day')}';
+    return '${item.stage.label}$age';
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final muted = scheme.onSurfaceVariant;
-    final profit = trade.profitCents;
-    final expected = trade.expectedProfitCents;
+    final muted = TextStyle(fontSize: 15, color: scheme.onSurfaceVariant);
+    final profit = item.profitCents;
+    final expected = item.expectedProfitCents;
     String money(int c, {bool signed = false}) =>
         formatMoney(c, store.currency, signed: signed);
-    return Material(
-      color: scheme.surfaceContainer,
-      borderRadius: BorderRadius.circular(14),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => TradeScreen(store: store, id: trade.id),
-          ),
-        ),
-        child: DecoratedBox(
-          key: ValueKey('line-${trade.id}'),
-          decoration: BoxDecoration(
-            border: Border(bottom: BorderSide(color: line, width: 5)),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 16, 17),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: line.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Icon(
-                        trade.category.icon,
-                        color: scheme.onSurface,
-                        size: 24,
-                      ),
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: Row(
+          children: [
+            ItemArt(item.category, width: 58),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: theme.textTheme.titleMedium),
+                  Text(_status, style: muted),
+                  if (expected != null)
+                    Text(
+                      'Asking ${money(item.askCents!)} '
+                      '(${money(expected, signed: true)})',
+                      style: muted,
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(trade.name, style: theme.textTheme.titleMedium),
-                          const SizedBox(height: 2),
-                          Text(
-                            _detail,
-                            style: TextStyle(color: muted, fontSize: 15),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        EndFigure(
-                          profit == null
-                              ? money(trade.costCents)
-                              : money(profit, signed: true),
-                          style: figureStyle.copyWith(
-                            fontSize: 22,
-                            fontFeatures: columnFigures,
-                            color: Tones.of(context)
-                                .text(profit ?? 0, scheme.onSurface),
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          profit == null
-                              ? 'spent'
-                              : profit < 0
-                              ? 'loss'
-                              : 'profit',
-                          style: TextStyle(color: muted, fontSize: 15),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                if (!trade.isSold) ...[
-                  const SizedBox(height: 12),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Icon(trade.stage.icon, size: 18, color: muted),
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          expected == null
-                              ? trade.stage.label
-                              : '${trade.stage.label}, asking '
-                                    '${money(trade.askCents!)} '
-                                    '(${money(expected, signed: true)})',
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
                 ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                EndFigure(
+                  profit == null
+                      ? money(item.costCents)
+                      : money(profit, signed: true),
+                  style: figureStyle.copyWith(
+                    fontSize: 22,
+                    fontFeatures: columnFigures,
+                    color: Tones.of(context)
+                        .text(profit ?? 0, scheme.onSurface),
+                  ),
+                ),
+                Text(
+                  profit == null
+                      ? 'spent'
+                      : profit < 0
+                      ? 'loss'
+                      : 'profit',
+                  style: muted,
+                ),
               ],
             ),
-          ),
+          ],
         ),
       ),
     );
@@ -457,19 +631,42 @@ class _Empty extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(32, 40, 32, 100),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    padding: const EdgeInsets.fromLTRB(14, 28, 14, 24),
+    child: Stack(
       children: [
-        Text(
-          'Add the first thing you bought',
-          style: Theme.of(context).textTheme.titleLarge,
+        const Padding(
+          padding: EdgeInsets.only(top: 14),
+          child: Panel(
+            padding: EdgeInsets.fromLTRB(18, 40, 18, 22),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Tap Add a buy and put in what you paid. Add parts while you '
+                  'fix it, then mark it as sold to see what you made.',
+                  style: TextStyle(fontSize: 17, height: 1.4),
+                ),
+                SizedBox(height: 18),
+                Row(
+                  children: [
+                    ItemArt(Category.ps5Controller, width: 84),
+                    SizedBox(width: 14),
+                    ItemArt(Category.console, width: 84),
+                    SizedBox(width: 14),
+                    ItemArt(Category.other, width: 74),
+                  ],
+                ),
+              ],
+            ),
+          ),
         ),
-        const SizedBox(height: 8),
-        const Text(
-          'Put in what you paid. Add parts as you fix it, then mark it as '
-          'sold to see what you made.',
-          style: TextStyle(fontSize: 17, height: 1.4),
+        Positioned(
+          left: 12,
+          right: 12,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: const Tape('The bench is empty', tape: 3),
+          ),
         ),
       ],
     ),
@@ -484,6 +681,7 @@ class _LoadFailedNote extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return Container(
       color: scheme.errorContainer,
+      margin: const EdgeInsets.only(top: 14),
       padding: const EdgeInsets.all(16),
       child: Text(
         'Your saved trades could not be read. The old data is still kept on '
