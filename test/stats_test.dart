@@ -7,6 +7,7 @@ Trade trade(
   int buy = 2000,
   List<int> parts = const [],
   int? sold,
+  int? ask,
   DateTime? soldOn,
   Category category = Category.ps5Controller,
 }) => Trade(
@@ -14,6 +15,7 @@ Trade trade(
   name: id,
   category: category,
   buyCents: buy,
+  askCents: ask,
   boughtOn: DateTime(2026, 1, 5),
   expenses: [
     for (final (i, p) in parts.indexed)
@@ -44,6 +46,42 @@ void main() {
   test('days to sell counts calendar days', () {
     final t = trade('a', sold: 1, soldOn: DateTime(2026, 1, 8, 1));
     expect(t.daysToSell, 3);
+  });
+
+  test('expected profit needs an asking price and an unsold trade', () {
+    expect(trade('a', parts: [500]).expectedProfitCents, isNull);
+    expect(trade('a', parts: [500], ask: 6000).expectedProfitCents, 3500);
+    expect(trade('a', ask: 6000, sold: 100).expectedProfitCents, isNull);
+  });
+
+  test('days in stock count from buying until today', () {
+    expect(trade('a').daysInStock(DateTime(2026, 2, 5, 23)), 31);
+  });
+
+  test('return is profit compared with what the trade cost', () {
+    expect(trade('a', buy: 2000, parts: [500], sold: 5000).returnPercent, 100);
+    expect(trade('a', buy: 2000, sold: 1000).returnPercent, -50);
+    expect(trade('a', buy: 0, sold: 1000).returnPercent, isNull);
+    expect(trade('a').returnPercent, isNull);
+  });
+
+  test('stats include return, days to sell, best trade and stock value', () {
+    final s = Stats.of([
+      trade('a', buy: 2000, sold: 3000, soldOn: DateTime(2026, 1, 7)),
+      trade('b', buy: 2000, sold: 6000, soldOn: DateTime(2026, 1, 10)),
+      trade('c', buy: 1000, ask: 4000),
+      trade('d', buy: 1000),
+    ]);
+    expect(s.returnPercent, 125);
+    expect(s.averageDaysToSell, 4);
+    expect(s.best!.id, 'b');
+    expect(s.expectedCents, 3000);
+    expect(s.pricedCount, 1);
+    final none = Stats.of([]);
+    expect(
+      (none.returnPercent, none.averageDaysToSell, none.best),
+      (null, null, null),
+    );
   });
 
   final trades = [

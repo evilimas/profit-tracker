@@ -30,17 +30,28 @@ List<int> splitCents(int total, int parts) {
   return [for (var i = 0; i < parts; i++) base + (i < extra ? 1 : 0)];
 }
 
+/// Currencies that are written after the amount.
+bool symbolGoesLast(String symbol) =>
+    const {'kr', 'zł', 'Kč', 'lei'}.contains(symbol);
+
+/// Writes $1,230.50 or 1 230,50 kr, the way each currency is usually written.
 String formatMoney(int cents, String symbol, {bool signed = false}) {
+  const space = '\u00A0';
+  final last = symbolGoesLast(symbol);
   final sign = cents < 0 ? '−' : (signed && cents > 0 ? '+' : '');
   final abs = cents.abs();
   final whole = (abs ~/ 100).toString().replaceAllMapped(
     RegExp(r'\B(?=(\d{3})+$)'),
-    (_) => ',',
+    (_) => last ? space : ',',
   );
   final rest = abs % 100;
-  final decimals = rest == 0 ? '' : '.${rest.toString().padLeft(2, '0')}';
-  final gap = RegExp(r'[A-Za-zł]$').hasMatch(symbol) ? ' ' : '';
-  return '$sign$symbol$gap$whole$decimals';
+  final decimals = rest == 0
+      ? ''
+      : '${last ? ',' : '.'}${rest.toString().padLeft(2, '0')}';
+  final gap = RegExp(r'[A-Za-z]$').hasMatch(symbol) ? space : '';
+  return last
+      ? '$sign$whole$decimals$space$symbol'
+      : '$sign$symbol$gap$whole$decimals';
 }
 
 /// The plain form used to prefill an amount field.

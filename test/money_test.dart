@@ -47,8 +47,12 @@ void main() {
       expect(formatMoney(700, '€', signed: true), '+€7');
       expect(formatMoney(0, '€', signed: true), '€0');
     });
-    test('puts a space after currency codes made of letters', () {
-      expect(formatMoney(700, 'kr'), 'kr 7');
+    test('writes letter currencies the local way, after the amount', () {
+      const nb = '\u00A0';
+      expect(formatMoney(700, 'kr'), '7${nb}kr');
+      expect(formatMoney(123050, 'kr', signed: true), '+1${nb}230,50${nb}kr');
+      expect(formatMoney(123050, 'CHF'), 'CHF${nb}1,230.50');
+      expect(formatMoney(-700, 'zł'), '−7${nb}zł');
     });
   });
 

@@ -28,6 +28,7 @@ class TradeStore extends ChangeNotifier {
 
   static const dataKey = 'trades';
   static const _currencyKey = 'currency';
+  static const _goalKey = 'goal';
   static const _appTag = 'flip_tracker';
 
   final Storage _storage;
@@ -36,6 +37,7 @@ class TradeStore extends ChangeNotifier {
 
   List<Trade> _trades = [];
   String _currency;
+  int? _goalCents;
 
   /// True when saved data existed but could not be read.
   bool loadFailed = false;
@@ -46,6 +48,9 @@ class TradeStore extends ChangeNotifier {
 
   List<Trade> get trades => List.unmodifiable(_trades);
   String get currency => _currency;
+
+  /// Profit the person wants to make each month.
+  int? get goalCents => _goalCents;
   Trade? byId(String id) => _trades.where((t) => t.id == id).firstOrNull;
 
   /// Never throws: the app has to open even when storage is broken.
@@ -56,6 +61,7 @@ class TradeStore extends ChangeNotifier {
       // Kept from the first run on, so changing the phone's language later
       // can't relabel every amount.
       if (saved == null) await _storage.write(_currencyKey, _currency);
+      _goalCents = int.tryParse(await _storage.read(_goalKey) ?? '');
     } catch (_) {
       // The default symbol is good enough until the next launch.
     }
@@ -74,6 +80,7 @@ class TradeStore extends ChangeNotifier {
     required Category category,
     required List<int> prices,
     required DateTime boughtOn,
+    int? askCents,
     String note = '',
   }) async {
     final made = [
@@ -84,6 +91,7 @@ class TradeStore extends ChangeNotifier {
           category: category,
           buyCents: price,
           boughtOn: boughtOn,
+          askCents: askCents,
           note: note,
         ),
     ];
@@ -97,6 +105,7 @@ class TradeStore extends ChangeNotifier {
     required Category category,
     required int buyCents,
     required DateTime boughtOn,
+    required int? askCents,
     required String note,
   }) => _change(
     id,
@@ -105,9 +114,16 @@ class TradeStore extends ChangeNotifier {
       category: category,
       buyCents: buyCents,
       boughtOn: boughtOn,
+      askCents: () => askCents,
       note: note,
     ),
   );
+
+  Future<void> setStage(String id, Stage stage) =>
+      _change(id, (t) => t.copyWith(stage: stage));
+
+  Future<void> setAsk(String id, int? cents) =>
+      _change(id, (t) => t.copyWith(askCents: () => cents));
 
   Future<void> sell(String id, Sale sale) =>
       _change(id, (t) => t.copyWith(sale: () => sale));
@@ -122,7 +138,12 @@ class TradeStore extends ChangeNotifier {
     required String name,
     required int cents,
   }) => _change(id, (t) {
-    final saved = Expense(id: expenseId ?? _newId(), name: name, cents: cents);
+    final saved = Expense(
+      id: expenseId ?? _newId(),
+      name: name,
+      cents: cents,
+      savedAt: DateTime.now().millisecondsSinceEpoch,
+    );
     return t.copyWith(
       expenses: expenseId == null
           ? [...t.expenses, saved]
@@ -155,10 +176,17 @@ class TradeStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> setGoal(int? cents) async {
+    await _storage.write(_goalKey, cents == null ? '' : '$cents');
+    _goalCents = cents;
+    notifyListeners();
+  }
+
   String exportBackup() => jsonEncode({
     'app': _appTag,
     'version': 1,
     'currency': _currency,
+    'goalCents': _goalCents,
     'trades': [for (final t in _trades) t.toJson()],
   });
 
@@ -170,10 +198,13 @@ class TradeStore extends ChangeNotifier {
     loadFailed = false;
     notifyListeners();
     if (backup.currency case final currency?) await setCurrency(currency);
+    // Version 1.0 backups say nothing about a goal, so keep the current one.
+    if (backup.hasGoal) await setGoal(backup.goalCents);
     return backup.trades.length;
   }
 
-  static ({List<Trade> trades, String? currency}) _decode(String text) {
+  static ({List<Trade> trades, String? currency, bool hasGoal, int? goalCents})
+  _decode(String text) {
     try {
       final json = jsonDecode(text) as Map<String, dynamic>;
       if (json['app'] != _appTag) throw const FormatException('Not a backup');
@@ -183,6 +214,8 @@ class TradeStore extends ChangeNotifier {
             Trade.fromJson(t as Map<String, dynamic>),
         ],
         currency: json['currency'] as String?,
+        hasGoal: json.containsKey('goalCents'),
+        goalCents: json['goalCents'] as int?,
       );
     } on TypeError {
       throw const FormatException('Not a backup');

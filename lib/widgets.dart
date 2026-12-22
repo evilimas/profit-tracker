@@ -22,6 +22,23 @@ const saveFailedText =
     'That could not be saved. Check that your phone has free space, '
     'then try again.';
 
+extension StageIcon on Stage {
+  IconData get icon => switch (this) {
+    Stage.toFix => Icons.build_outlined,
+    Stage.ready => Icons.storefront_outlined,
+  };
+}
+
+String percentText(int percent) =>
+    '${percent > 0 ? '+' : (percent < 0 ? '−' : '')}${percent.abs()}%';
+
+/// What selling at the asking price would bring.
+String outcomeText(int cents, String currency) => switch (cents) {
+  0 => 'You would break even',
+  < 0 => 'You would lose ${formatMoney(-cents, currency)}',
+  _ => 'You would make ${formatMoney(cents, currency)}',
+};
+
 /// Runs a change and tells the person if it could not be stored.
 /// Returns whether it worked.
 Future<bool> trySave(BuildContext context, Future<void> Function() save) =>
@@ -42,8 +59,10 @@ Future<bool> trySaveWith(
 
 /// Closes this screen or sheet, unless the person already left it while a
 /// save was running. Popping then would close the screen underneath.
-void popIfCurrent(BuildContext context) {
-  if (ModalRoute.of(context)?.isCurrent ?? false) Navigator.of(context).pop();
+void popIfCurrent(BuildContext context, [Object? result]) {
+  if (ModalRoute.of(context)?.isCurrent ?? false) {
+    Navigator.of(context).pop(result);
+  }
 }
 
 String? amountError(String? text) =>
@@ -56,6 +75,7 @@ class AmountField extends StatelessWidget {
     required this.label,
     required this.currency,
     this.autofocus = false,
+    this.optional = false,
     this.onChanged,
   });
 
@@ -63,6 +83,9 @@ class AmountField extends StatelessWidget {
   final String label;
   final String currency;
   final bool autofocus;
+
+  /// Whether it may be left empty.
+  final bool optional;
   final ValueChanged<String>? onChanged;
 
   @override
@@ -70,11 +93,16 @@ class AmountField extends StatelessWidget {
     controller: controller,
     autofocus: autofocus,
     onChanged: onChanged,
-    validator: amountError,
+    validator: (text) =>
+        optional && (text ?? '').trim().isEmpty ? null : amountError(text),
     autovalidateMode: AutovalidateMode.onUnfocus,
     keyboardType: const TextInputType.numberWithOptions(decimal: true),
     inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[\d.,\s]'))],
-    decoration: InputDecoration(labelText: label, prefixText: '$currency '),
+    decoration: InputDecoration(
+      labelText: label,
+      prefixText: symbolGoesLast(currency) ? null : '$currency ',
+      suffixText: symbolGoesLast(currency) ? currency : null,
+    ),
   );
 }
 
@@ -167,6 +195,46 @@ class EndFigure extends StatelessWidget {
     child: FittedBox(
       fit: BoxFit.scaleDown,
       child: Text(text, style: style),
+    ),
+  );
+}
+
+/// A white block that groups related content.
+class Panel extends StatelessWidget {
+  const Panel({super.key, required this.child, this.padding});
+  final Widget child;
+  final EdgeInsets? padding;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Theme.of(context).colorScheme.surfaceContainer,
+    borderRadius: BorderRadius.circular(14),
+    clipBehavior: Clip.antiAlias,
+    child: Padding(padding: padding ?? const EdgeInsets.all(16), child: child),
+  );
+}
+
+/// Progress towards the monthly goal.
+class GoalBar extends StatelessWidget {
+  const GoalBar({
+    super.key,
+    required this.profitCents,
+    required this.goalCents,
+    required this.fill,
+    required this.track,
+  });
+  final int profitCents, goalCents;
+  final Color fill, track;
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(4),
+    child: LinearProgressIndicator(
+      value: goalCents <= 0 ? 0 : (profitCents / goalCents).clamp(0.0, 1.0),
+      minHeight: 8,
+      color: fill,
+      backgroundColor: track,
+      semanticsLabel: 'Monthly goal',
     ),
   );
 }

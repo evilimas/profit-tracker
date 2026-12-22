@@ -4,6 +4,7 @@ import 'models.dart';
 import 'money.dart';
 import 'store.dart';
 import 'theme.dart';
+import 'trade_list.dart';
 import 'widgets.dart';
 
 Future<void> showPartSheet(
@@ -26,6 +27,101 @@ Future<void> showSaleSheet(
   isScrollControlled: true,
   builder: (_) => _SaleSheet(store: store, trade: trade),
 );
+
+/// Asks for one amount that can also be cleared, like a goal.
+Future<void> showAmountSheet(
+  BuildContext context, {
+  required String title,
+  required String label,
+  required String currency,
+  required int? current,
+  required String clearLabel,
+  required Future<void> Function(int? cents) onSave,
+}) => showModalBottomSheet<void>(
+  context: context,
+  isScrollControlled: true,
+  builder: (_) => _AmountSheet(
+    title: title,
+    label: label,
+    currency: currency,
+    current: current,
+    clearLabel: clearLabel,
+    onSave: onSave,
+  ),
+);
+
+class _AmountSheet extends StatefulWidget {
+  const _AmountSheet({
+    required this.title,
+    required this.label,
+    required this.currency,
+    required this.current,
+    required this.clearLabel,
+    required this.onSave,
+  });
+  final String title, label, currency, clearLabel;
+  final int? current;
+  final Future<void> Function(int? cents) onSave;
+
+  @override
+  State<_AmountSheet> createState() => _AmountSheetState();
+}
+
+class _AmountSheetState extends State<_AmountSheet> {
+  final _form = GlobalKey<FormState>();
+  late final _amount = TextEditingController(
+    text: widget.current == null ? '' : centsToInput(widget.current!),
+  );
+  bool _saving = false;
+  bool _failed = false;
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    super.dispose();
+  }
+
+  Future<void> _run(int? cents) async {
+    if (_saving) return;
+    _saving = true;
+    final ok = await _saved(() => widget.onSave(cents));
+    _saving = false;
+    if (!mounted) return;
+    setState(() => _failed = !ok);
+    if (ok) popIfCurrent(context);
+  }
+
+  @override
+  Widget build(BuildContext context) => Form(
+    key: _form,
+    child: SheetBody(
+      title: widget.title,
+      children: [
+        AmountField(
+          controller: _amount,
+          label: widget.label,
+          currency: widget.currency,
+          autofocus: true,
+        ),
+        const SizedBox(height: 20),
+        if (_failed) const _FailedNote(),
+        FilledButton(
+          onPressed: () {
+            if (_form.currentState!.validate()) _run(parseCents(_amount.text));
+          },
+          child: const Text('Save'),
+        ),
+        if (widget.current != null) ...[
+          const SizedBox(height: 8),
+          TextButton(
+            onPressed: () => _run(null),
+            child: Text(widget.clearLabel),
+          ),
+        ],
+      ],
+    ),
+  );
+}
 
 Future<bool> _saved(Future<void> Function() change) async {
   try {
@@ -66,6 +162,7 @@ class _PartSheet extends StatefulWidget {
 class _PartSheetState extends State<_PartSheet> {
   final _form = GlobalKey<FormState>();
   late final _name = TextEditingController(text: widget.part?.name);
+  late final _suggestions = partSuggestions(widget.store.trades);
   late final _cost = TextEditingController(
     text: widget.part == null ? '' : centsToInput(widget.part!.cents),
   );
@@ -108,6 +205,31 @@ class _PartSheetState extends State<_PartSheet> {
     child: SheetBody(
       title: widget.part == null ? 'Add a part or cost' : 'Edit part',
       children: [
+        if (widget.part == null && _suggestions.isNotEmpty) ...[
+          Text(
+            'Used before',
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final s in _suggestions)
+                ActionChip(
+                  label: Text(
+                    '${s.name} ${formatMoney(s.cents, widget.store.currency)}',
+                  ),
+                  onPressed: () {
+                    _name.text = s.name;
+                    _cost.text = centsToInput(s.cents);
+                  },
+                ),
+            ],
+          ),
+          const SizedBox(height: 16),
+        ],
         TextFormField(
           controller: _name,
           autofocus: true,
@@ -154,10 +276,22 @@ class _SaleSheet extends StatefulWidget {
 class _SaleSheetState extends State<_SaleSheet> {
   final _form = GlobalKey<FormState>();
   late final _price = TextEditingController(
-    text: widget.trade.sale == null
-        ? ''
-        : centsToInput(widget.trade.sale!.cents),
+    // The asking price is the likeliest answer, so start from it.
+    text: switch (widget.trade.sale?.cents ?? widget.trade.askCents) {
+      null => '',
+      final cents => centsToInput(cents),
+    },
   );
+  @override
+  void initState() {
+    super.initState();
+    // Selected, so typing the real price replaces the suggested one.
+    _price.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: _price.text.length,
+    );
+  }
+
   late DateTime _soldOn = widget.trade.sale?.soldOn ?? dateOnly(DateTime.now());
   bool _saving = false;
   bool _failed = false;

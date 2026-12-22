@@ -26,6 +26,10 @@ class Stats {
     required this.soldCount,
     required this.stockCents,
     required this.stockCount,
+    required this.expectedCents,
+    required this.pricedCount,
+    required this.averageDaysToSell,
+    required this.best,
   });
 
   factory Stats.of(
@@ -38,6 +42,7 @@ class Stats {
       (t) => t.isSold && period.contains(t.sale!.soldOn, today),
     );
     final stock = trades.where((t) => !t.isSold);
+    final priced = stock.where((t) => t.askCents != null);
     int sum(Iterable<Trade> of, int Function(Trade) value) =>
         of.fold(0, (total, t) => total + value(t));
     return Stats._(
@@ -48,6 +53,14 @@ class Stats {
       soldCount: sold.length,
       stockCents: sum(stock, (t) => t.costCents),
       stockCount: stock.length,
+      expectedCents: sum(priced, (t) => t.expectedProfitCents!),
+      pricedCount: priced.length,
+      averageDaysToSell: sold.isEmpty
+          ? null
+          : (sum(sold, (t) => t.daysToSell!) / sold.length).round(),
+      best: sold.isEmpty
+          ? null
+          : sold.reduce((a, b) => b.profitCents! > a.profitCents! ? b : a),
     );
   }
 
@@ -58,6 +71,15 @@ class Stats {
   final int soldCount;
   final int stockCents;
   final int stockCount;
+
+  /// Profit if everything with an asking price sells for it.
+  final int expectedCents;
+  final int pricedCount;
+  final int? averageDaysToSell;
+  final Trade? best;
+
+  int? get returnPercent =>
+      soldCostCents == 0 ? null : (profitCents * 100 / soldCostCents).round();
 
   int get averageProfitCents =>
       soldCount == 0 ? 0 : (profitCents / soldCount).round();
