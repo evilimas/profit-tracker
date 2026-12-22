@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart' hide Category;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'lots.dart';
 import 'models.dart';
 
 abstract interface class Storage {
@@ -74,29 +75,53 @@ class TradeStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Adds one separate trade for each price.
+  /// Adds one item for each price. They form a new trade together, or join
+  /// the one with [lotId].
   Future<List<Trade>> addBuys({
     required String name,
     required Category category,
     required List<int> prices,
     required DateTime boughtOn,
+    String? lotId,
     int? askCents,
     String note = '',
   }) async {
+    final joined = _trades.where((t) => t.lotId == lotId).firstOrNull;
+    final lot = joined?.lotId ?? _newId();
+    final tape = joined?.tape ?? nextTape(_trades);
+    final names = numberedNames(
+      name,
+      prices.length,
+      _trades.where((t) => t.lotId == lot),
+    );
     final made = [
       for (final (i, price) in prices.indexed)
         Trade(
           id: _newId(),
-          name: prices.length == 1 ? name : '$name #${i + 1}',
+          name: names[i],
           category: category,
           buyCents: price,
           boughtOn: boughtOn,
+          lotId: lot,
+          tape: tape,
           askCents: askCents,
           note: note,
         ),
     ];
     await _commit([..._trades, ...made]);
     return made;
+  }
+
+  /// Moves an item into another trade, or into a new one of its own.
+  Future<void> moveToLot(String id, String? lotId) {
+    final target = _trades.where((t) => t.lotId == lotId).firstOrNull;
+    return _change(
+      id,
+      (t) => t.copyWith(
+        lotId: target?.lotId ?? _newId(),
+        tape: target?.tape ?? nextTape(_trades, not: t.tape),
+      ),
+    );
   }
 
   Future<void> editTrade(
@@ -209,10 +234,10 @@ class TradeStore extends ChangeNotifier {
       final json = jsonDecode(text) as Map<String, dynamic>;
       if (json['app'] != _appTag) throw const FormatException('Not a backup');
       return (
-        trades: [
+        trades: assignLots([
           for (final t in json['trades'] as List)
             Trade.fromJson(t as Map<String, dynamic>),
-        ],
+        ]),
         currency: json['currency'] as String?,
         hasGoal: json.containsKey('goalCents'),
         goalCents: json['goalCents'] as int?,

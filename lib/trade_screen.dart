@@ -1,5 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'art.dart';
+import 'bench.dart';
+import 'lot_screen.dart';
+import 'lots.dart';
 import 'models.dart';
 import 'money.dart';
 import 'sheets.dart';
@@ -8,7 +12,7 @@ import 'theme.dart';
 import 'trade_form.dart';
 import 'widgets.dart';
 
-/// One trade, laid out as a receipt.
+/// One item, laid out as a receipt.
 class TradeScreen extends StatelessWidget {
   const TradeScreen({super.key, required this.store, required this.id});
   final TradeStore store;
@@ -44,7 +48,10 @@ class TradeScreen extends StatelessWidget {
     listenable: store,
     builder: (context, _) {
       final trade = store.byId(id);
-      if (trade == null) return const Scaffold();
+      if (trade == null) return const Gone();
+      final mates = store.trades
+          .where((t) => t.lotId == trade.lotId && t.id != id)
+          .toList();
       return Scaffold(
         appBar: AppBar(
           actions: [
@@ -67,82 +74,121 @@ class TradeScreen extends StatelessWidget {
                     child: const Text('Put back in stock'),
                   ),
                 PopupMenuItem(
+                  value: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => TradeForm(
+                        store: store,
+                        lot: Lot(items: [trade, ...mates], shown: const []),
+                      ),
+                    ),
+                  ),
+                  child: const Text('Add an item to this trade'),
+                ),
+                if (mates.isNotEmpty || store.trades.length > 1)
+                  PopupMenuItem(
+                    value: () => showMoveSheet(context, store, trade),
+                    child: const Text('Move to another trade'),
+                  ),
+                PopupMenuItem(
                   value: () => _delete(context),
-                  child: const Text('Delete trade'),
+                  child: const Text('Delete item'),
                 ),
               ],
             ),
           ],
         ),
-        bottomNavigationBar: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-            child: Row(
+        bottomNavigationBar: BottomActions(
+          children: [
+            OutlinedButton(
+              onPressed: () => showPartSheet(context, store, trade),
+              child: const Text('Add part'),
+            ),
+            trade.isSold
+                ? OutlinedButton(
+                    onPressed: () => showSaleSheet(context, store, trade),
+                    child: const Text('Edit sale'),
+                  )
+                : FilledButton(
+                    onPressed: () => showSaleSheet(context, store, trade),
+                    child: const Text('Mark as sold'),
+                  ),
+          ],
+        ),
+        body: Mat(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 28),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => showPartSheet(context, store, trade),
-                    child: const Text('Add part'),
+                Center(child: ItemArt(trade.category, width: 190)),
+                const SizedBox(height: 6),
+                Center(child: Tape(trade.name, tape: trade.tape, size: 24)),
+                const SizedBox(height: 12),
+                Text(
+                  trade.isSold
+                      ? '${trade.category.label}, sold '
+                            '${_soldAfter(trade.daysToSell!)}'
+                      : '${trade.category.label}, in stock '
+                            '${_heldFor(trade.daysInStock(DateTime.now()))}',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 17,
+                    color: Tones.of(context).onMat,
                   ),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: trade.isSold
-                      ? OutlinedButton(
-                          onPressed: () => showSaleSheet(context, store, trade),
-                          child: const Text('Edit sale'),
-                        )
-                      : FilledButton(
-                          onPressed: () => showSaleSheet(context, store, trade),
-                          child: const Text('Mark as sold'),
+                if (!trade.isSold) ...[
+                  const SizedBox(height: 12),
+                  Center(
+                    child: _StagePicker(store: store, trade: trade),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                _Receipt(store: store, trade: trade),
+                if (!trade.isSold) ...[
+                  const SizedBox(height: 12),
+                  _AskPanel(store: store, trade: trade),
+                ],
+                if (mates.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Panel(
+                    padding: EdgeInsets.zero,
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.fromLTRB(20, 4, 12, 4),
+                      title: Text(
+                        'Bought together with ${plural(mates.length, 'other item')}',
+                      ),
+                      subtitle: const Text('See the whole trade'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) =>
+                              LotScreen(store: store, id: trade.lotId),
                         ),
-                ),
+                      ),
+                    ),
+                  ),
+                ],
+                if (trade.note.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Panel(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'Note',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          trade.note,
+                          style: const TextStyle(fontSize: 17, height: 1.4),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ],
             ),
-          ),
-        ),
-        body: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                trade.name,
-                style: Theme.of(context).textTheme.titleLarge
-                    ?.copyWith(fontSize: 26),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                trade.isSold
-                    ? '${trade.category.label}, sold '
-                          '${_soldAfter(trade.daysToSell!)}'
-                    : '${trade.category.label}, in stock '
-                          '${_heldFor(trade.daysInStock(DateTime.now()))}',
-                style: TextStyle(
-                  fontSize: 16,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
-              if (!trade.isSold) ...[
-                const SizedBox(height: 16),
-                _StagePicker(store: store, trade: trade),
-              ],
-              const SizedBox(height: 16),
-              _Receipt(store: store, trade: trade),
-              if (!trade.isSold) ...[
-                const SizedBox(height: 12),
-                _AskPanel(store: store, trade: trade),
-              ],
-              if (trade.note.isNotEmpty) ...[
-                const SizedBox(height: 20),
-                Text('Note', style: Theme.of(context).textTheme.titleMedium),
-                const SizedBox(height: 4),
-                Text(
-                  trade.note,
-                  style: const TextStyle(fontSize: 17, height: 1.4),
-                ),
-              ],
-            ],
           ),
         ),
       );
@@ -171,7 +217,7 @@ class _StagePicker extends StatelessWidget {
             s.icon,
             size: 18,
             color: s == trade.stage
-                ? Theme.of(context).colorScheme.onPrimary
+                ? tapeInk
                 : Theme.of(context).colorScheme.onSurfaceVariant,
           ),
           label: Text(s.label),
@@ -232,88 +278,84 @@ class _Receipt extends StatelessWidget {
     final tones = Tones.of(context);
     final currency = store.currency;
     final profit = trade.profitCents;
-    return ClipPath(
-      clipper: const _TornEdge(),
-      child: Material(
-        color: tones.paper,
-        child: Padding(
-          padding: const EdgeInsets.only(top: 12, bottom: 28),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (trade.isSold)
-                _Line(
-                  name: 'Sold for',
-                  detail: shortDate(trade.sale!.soldOn),
-                  amount: formatMoney(trade.sale!.cents, currency),
-                ),
+    return TornPaper(
+      child: Padding(
+        padding: const EdgeInsets.only(top: 12, bottom: 28),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (trade.isSold)
               _Line(
-                name: 'Bought for',
-                detail: shortDate(trade.boughtOn),
+                name: 'Sold for',
+                detail: shortDate(trade.sale!.soldOn),
+                amount: formatMoney(trade.sale!.cents, currency),
+              ),
+            _Line(
+              name: 'Bought for',
+              detail: shortDate(trade.boughtOn),
+              amount: formatMoney(
+                trade.isSold ? -trade.buyCents : trade.buyCents,
+                currency,
+              ),
+            ),
+            for (final e in trade.expenses)
+              _Line(
+                name: e.name,
+                detail: 'Part, tap to edit',
                 amount: formatMoney(
-                  trade.isSold ? -trade.buyCents : trade.buyCents,
+                  trade.isSold ? -e.cents : e.cents,
                   currency,
                 ),
+                onTap: () => showPartSheet(context, store, trade, part: e),
               ),
-              for (final e in trade.expenses)
-                _Line(
-                  name: e.name,
-                  detail: 'Part, tap to edit',
-                  amount: formatMoney(
-                    trade.isSold ? -e.cents : e.cents,
-                    currency,
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              child: Dashes(),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Row(
+                children: [
+                  Text(
+                    profit == null
+                        ? 'Spent so far'
+                        : profit < 0
+                        ? 'Loss'
+                        : 'Profit',
+                    style: Theme.of(context).textTheme.titleMedium,
                   ),
-                  onTap: () => showPartSheet(context, store, trade, part: e),
-                ),
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                child: _Dashes(),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Row(
-                  children: [
-                    Text(
-                      profit == null
-                          ? 'Spent so far'
-                          : profit < 0
-                          ? 'Loss'
-                          : 'Profit',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerRight,
-                        child: Text(
-                          profit == null
-                              ? formatMoney(trade.costCents, currency)
-                              : formatMoney(profit, currency, signed: true),
-                          style: figureStyle.copyWith(
-                            fontSize: 40,
-                            color: tones.text(profit ?? 0, scheme.onSurface),
-                          ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerRight,
+                      child: Text(
+                        profit == null
+                            ? formatMoney(trade.costCents, currency)
+                            : formatMoney(profit, currency, signed: true),
+                        style: figureStyle.copyWith(
+                          fontSize: 40,
+                          color: tones.text(profit ?? 0, scheme.onSurface),
                         ),
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-              if (trade.returnPercent case final percent?)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
-                  child: Text(
-                    '${percentText(percent)} on what you spent',
-                    textAlign: TextAlign.end,
-                    style: TextStyle(
-                      fontSize: 15,
-                      color: scheme.onSurfaceVariant,
-                    ),
+            ),
+            if (trade.returnPercent case final percent?)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+                child: Text(
+                  '${percentText(percent)} on what you spent',
+                  textAlign: TextAlign.end,
+                  style: TextStyle(
+                    fontSize: 15,
+                    color: scheme.onSurfaceVariant,
                   ),
                 ),
-            ],
-          ),
+              ),
+          ],
         ),
       ),
     );
@@ -366,56 +408,4 @@ class _Line extends StatelessWidget {
       ),
     ),
   );
-}
-
-class _Dashes extends StatelessWidget {
-  const _Dashes();
-
-  @override
-  Widget build(BuildContext context) => CustomPaint(
-    size: const Size(double.infinity, 1),
-    painter: _DashPainter(Theme.of(context).colorScheme.outline),
-  );
-}
-
-class _DashPainter extends CustomPainter {
-  const _DashPainter(this.color);
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = 1;
-    for (var x = 0.0; x < size.width; x += 8) {
-      canvas.drawLine(Offset(x, 0), Offset(x + 4, 0), paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_DashPainter old) => old.color != color;
-}
-
-/// Cuts a zigzag along the bottom, like paper torn off a till roll.
-class _TornEdge extends CustomClipper<Path> {
-  const _TornEdge();
-
-  @override
-  Path getClip(Size size) {
-    const depth = 7.0;
-    final teeth = (size.width / 14).round();
-    final step = size.width / teeth;
-    final path = Path()..lineTo(0, size.height - depth);
-    for (var i = 0; i < teeth; i++) {
-      path
-        ..lineTo((i + 0.5) * step, size.height)
-        ..lineTo((i + 1) * step, size.height - depth);
-    }
-    return path
-      ..lineTo(size.width, 0)
-      ..close();
-  }
-
-  @override
-  bool shouldReclip(_TornEdge old) => false;
 }

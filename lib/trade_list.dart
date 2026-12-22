@@ -1,5 +1,24 @@
 import 'models.dart';
 
+/// The tabs above the list.
+enum Kind {
+  all('All'),
+  controllers('Controllers'),
+  consoles('Consoles'),
+  others('Others');
+
+  const Kind(this.label);
+  final String label;
+
+  bool includes(Trade t) => switch (this) {
+    Kind.all => true,
+    Kind.consoles => t.category == Category.console,
+    Kind.others => t.category == Category.other,
+    Kind.controllers =>
+      t.category != Category.console && t.category != Category.other,
+  };
+}
+
 /// Which trades the list shows.
 enum Show {
   all('All'),
@@ -32,6 +51,7 @@ enum SortBy {
 /// Filters, searches and sorts. [trades] is in the order they were added.
 List<Trade> pickTrades(
   List<Trade> trades, {
+  Kind kind = Kind.all,
   Show show = Show.all,
   SortBy sort = SortBy.newest,
   String query = '',
@@ -39,7 +59,7 @@ List<Trade> pickTrades(
   final wanted = query.trim().toLowerCase();
   final list = [
     for (final t in trades.reversed)
-      if (show.includes(t) && _matches(t, wanted)) t,
+      if (kind.includes(t) && show.includes(t) && _matches(t, wanted)) t,
   ];
   // Positions break ties, because Dart's sort may reorder equal items.
   final position = {for (final (i, t) in list.indexed) t.id: i};

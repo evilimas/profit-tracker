@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'bench.dart';
 import 'store.dart';
 import 'widgets.dart';
 
@@ -48,9 +49,9 @@ class SettingsScreen extends StatelessWidget {
         final go = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
-            title: const Text('Replace your trades?'),
+            title: const Text('Replace what is in the app?'),
             content: Text(
-              'The ${plural(store.trades.length, 'trade')} in the app now will '
+              'The ${plural(store.trades.length, 'item')} in the app now will '
               'be replaced by the ones in the backup.',
             ),
             actions: [
@@ -68,7 +69,7 @@ class SettingsScreen extends StatelessWidget {
         if (go != true) return;
       }
       final count = await store.importBackup(text);
-      if (context.mounted) _say(context, 'Restored ${plural(count, 'trade')}');
+      if (context.mounted) _say(context, 'Restored ${plural(count, 'item')}');
     } on FormatException {
       if (context.mounted) {
         _say(context, 'That file is not a Flip Tracker backup.');
@@ -83,56 +84,68 @@ class SettingsScreen extends StatelessWidget {
     listenable: store,
     builder: (context, _) => Scaffold(
       appBar: AppBar(title: const Text('Settings')),
-      body: ListView(
-        padding: const EdgeInsets.only(bottom: 32),
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-            child: Text(
-              'Currency',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Wrap(
-              spacing: 8,
-              children: [
-                for (final c in {..._currencies, store.currency})
-                  ChoiceChip(
-                    label: Text(c),
-                    selected: c == store.currency,
-                    onSelected: (_) =>
-                        trySave(context, () => store.setCurrency(c)),
+      body: Mat(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(14, 4, 14, 28),
+          children: [
+            Panel(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Currency',
+                    style: Theme.of(context).textTheme.titleMedium,
                   ),
-              ],
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final c in {..._currencies, store.currency})
+                        ChoiceChip(
+                          label: Text(c),
+                          selected: c == store.currency,
+                          onSelected: (_) =>
+                              trySave(context, () => store.setCurrency(c)),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: 24),
-          const Divider(),
-          ListTile(
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 20,
-              vertical: 8,
+            const SizedBox(height: 14),
+            Panel(
+              padding: EdgeInsets.zero,
+              child: Column(
+                children: [
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    title: const Text('Save a backup'),
+                    subtitle: const Text(
+                      'Your trades are stored only on this phone. Send a copy '
+                      'to Drive or email to keep them safe.',
+                    ),
+                    onTap: () => _backUp(context),
+                  ),
+                  const Divider(),
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    title: const Text('Restore a backup'),
+                    subtitle: const Text(
+                      'Pick a backup file you saved before.',
+                    ),
+                    onTap: () => _restore(context),
+                  ),
+                ],
+              ),
             ),
-            title: const Text('Save a backup'),
-            subtitle: const Text(
-              'Your trades are stored only on this phone. Send a copy to '
-              'Drive or email to keep them safe.',
-            ),
-            onTap: () => _backUp(context),
-          ),
-          const Divider(),
-          ListTile(
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 20,
-              vertical: 8,
-            ),
-            title: const Text('Restore a backup'),
-            subtitle: const Text('Pick a backup file you saved before.'),
-            onTap: () => _restore(context),
-          ),
-        ],
+          ],
+        ),
       ),
     ),
   );

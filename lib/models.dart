@@ -80,7 +80,8 @@ class Sale {
   };
 }
 
-/// One item from buying it to selling it.
+/// One item from buying it to selling it. Items bought together share a
+/// [lotId], which is what the app shows as one trade.
 class Trade {
   Trade({
     required this.id,
@@ -88,6 +89,8 @@ class Trade {
     required this.category,
     required this.buyCents,
     required DateTime boughtOn,
+    this.lotId = '',
+    this.tape = 0,
     this.stage = Stage.toFix,
     this.askCents,
     this.note = '',
@@ -101,6 +104,8 @@ class Trade {
     category: Category.values.asNameMap()[j['category']] ?? Category.other,
     buyCents: j['buyCents'] as int,
     boughtOn: DateTime.parse(j['boughtOn'] as String),
+    lotId: j['lotId'] as String? ?? '',
+    tape: j['tape'] as int? ?? 0,
     stage: Stage.values.asNameMap()[j['stage']] ?? Stage.toFix,
     askCents: j['askCents'] as int?,
     note: j['note'] as String? ?? '',
@@ -118,6 +123,10 @@ class Trade {
   final Category category;
   final int buyCents;
   final DateTime boughtOn;
+  final String lotId;
+
+  /// Which tape colour the trade has. It never changes on its own.
+  final int tape;
   final Stage stage;
 
   /// What the person hopes to sell it for.
@@ -153,6 +162,8 @@ class Trade {
     Category? category,
     int? buyCents,
     DateTime? boughtOn,
+    String? lotId,
+    int? tape,
     Stage? stage,
     int? Function()? askCents,
     String? note,
@@ -164,6 +175,8 @@ class Trade {
     category: category ?? this.category,
     buyCents: buyCents ?? this.buyCents,
     boughtOn: boughtOn ?? this.boughtOn,
+    lotId: lotId ?? this.lotId,
+    tape: tape ?? this.tape,
     stage: stage ?? this.stage,
     askCents: askCents == null ? this.askCents : askCents(),
     note: note ?? this.note,
@@ -177,6 +190,8 @@ class Trade {
     'category': category.name,
     'buyCents': buyCents,
     'boughtOn': _encodeDate(boughtOn),
+    'lotId': lotId,
+    'tape': tape,
     'stage': stage.name,
     'askCents': askCents,
     'note': note,
