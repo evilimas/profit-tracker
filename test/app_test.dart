@@ -73,7 +73,8 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.text(r'+$20'), findsWidgets);
-    expect(find.text(r'1 in stock, $20 spent on it'), findsOneWidget);
+    expect(find.text('1 in stock'), findsOneWidget);
+    expect(find.text(r'$20'), findsWidgets);
   });
 
   testWidgets('a missing price is pointed out and nothing is saved', (
@@ -99,16 +100,16 @@ void main() {
     expect(find.text('Pad'), findsOneWidget);
   });
 
-  testWidgets('the list can show only stock or only sold', (tester) async {
+  testWidgets('the list can show one status at a time', (tester) async {
     await open(tester);
     final a = await stock(name: 'Kept');
     final b = await stock(name: 'Gone');
     await store.sell(b.id, Sale(cents: 3000, soldOn: DateTime.now()));
     await tester.pumpAndSettle();
-    await tap(tester, 'In stock');
+    await tap(tester, 'To fix 1');
     expect(find.text(a.name), findsOneWidget);
     expect(find.text(b.name), findsNothing);
-    await tap(tester, 'Sold');
+    await tap(tester, 'Sold 1');
     expect(find.text(a.name), findsNothing);
     expect(find.text(b.name), findsOneWidget);
   });
@@ -187,14 +188,130 @@ void main() {
     expect(picker.lastDate, DateTime(2026, 1, 9));
   });
 
+  testWidgets('trades next to each other have different coloured lines', (
+    tester,
+  ) async {
+    await open(tester);
+    final made = await store.addBuys(
+      name: 'Pad',
+      category: Category.ps5Controller,
+      prices: List.filled(3, 1000),
+      boughtOn: DateTime(2026, 1, 1),
+    );
+    await tester.pumpAndSettle();
+    Color line(Trade t) {
+      final box = tester.widget<DecoratedBox>(
+        find.byKey(ValueKey('line-${t.id}')),
+      );
+      return ((box.decoration as BoxDecoration).border! as Border).bottom.color;
+    }
+
+    expect(line(made[0]), isNot(line(made[1])));
+    expect(line(made[1]), isNot(line(made[2])));
+  });
+
+  testWidgets('mark as ready, set a price and see what it would make', (
+    tester,
+  ) async {
+    await open(tester);
+    await stock();
+    await tester.pumpAndSettle();
+    await tap(tester, 'Pad');
+    await tap(tester, 'Ready to sell');
+    await tap(tester, 'Set an asking price');
+    await tester.enterText(field('Want to sell for'), '50');
+    await tap(tester, 'Save');
+    expect(find.text(r'You would make $30'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text(r'Ready to sell, asking $50 (+$30)'), findsOneWidget);
+  });
+
+  testWidgets('a part used before can be picked again', (tester) async {
+    await open(tester);
+    final a = await stock(name: 'First');
+    await stock(name: 'Second');
+    await store.saveExpense(a.id, name: 'Hall stick', cents: 450);
+    await tester.pumpAndSettle();
+    await tap(tester, 'Second');
+    await tap(tester, 'Add part');
+    await tap(tester, r'Hall stick $4.50');
+    await tap(tester, 'Save part');
+    expect(store.trades.last.expenses.single.cents, 450);
+  });
+
+  testWidgets('typing a sale price replaces the asking price', (tester) async {
+    await open(tester);
+    final t = await stock();
+    await store.setAsk(t.id, 5000);
+    await tester.pumpAndSettle();
+    await tap(tester, 'Pad');
+    await tap(tester, 'Mark as sold');
+    final price = tester.widget<TextField>(field('Sold for')).controller!;
+    expect(price.selection.textInside(price.text), '50');
+  });
+
+  testWidgets('a new buy is shown even when a search would hide it', (
+    tester,
+  ) async {
+    await open(tester);
+    await stock(name: 'Xbox pad');
+    await tester.pumpAndSettle();
+    await tap(tester, 'Ready 0');
+    await tester.enterText(find.byType(TextField), 'xbox');
+    await tester.pumpAndSettle();
+    await tap(tester, 'Add a buy');
+    await tester.enterText(field('Price'), '40');
+    await tap(tester, 'Add trade');
+    expect(find.text('PS5 controller'), findsOneWidget);
+  });
+
+  testWidgets('searching narrows the list', (tester) async {
+    await open(tester);
+    await stock(name: 'White one');
+    await stock(name: 'Black one');
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'white');
+    await tester.pumpAndSettle();
+    expect(find.text('White one'), findsOneWidget);
+    expect(find.text('Black one'), findsNothing);
+  });
+
+  testWidgets('a monthly goal shows how far there is to go', (tester) async {
+    await open(tester);
+    final t = await stock();
+    await store.sell(t.id, Sale(cents: 5000, soldOn: DateTime.now()));
+    await tester.pumpAndSettle();
+    await tap(tester, 'Overview');
+    await tap(tester, 'Set a monthly goal');
+    await tester.enterText(field('Profit you want each month'), '100');
+    await tap(tester, 'Save');
+    expect(find.text(r'$30 of $100 this month'), findsOneWidget);
+    await tap(tester, 'Trades');
+    expect(find.text(r'$70 to go to your $100 goal'), findsOneWidget);
+  });
+
   testWidgets('screens fit with very large text', (tester) async {
     await open(tester, textScale: 2);
     final t = await stock(cents: 123456, name: 'Limited edition PS5 console');
     await store.saveExpense(t.id, name: 'Replacement disc drive', cents: 9999);
+    await store.setGoal(99999999);
+    await store.addBuys(
+      name: 'Another long controller name',
+      category: Category.xboxController,
+      prices: [123456],
+      askCents: 999999,
+      boughtOn: DateTime(2026, 1, 1),
+    );
     await store.sell(t.id, Sale(cents: 9999999, soldOn: DateTime.now()));
     await tester.pumpAndSettle();
     await tap(tester, 'Overview');
     await tap(tester, 'Trades');
+    await tester.scrollUntilVisible(
+      find.text('Limited edition PS5 console'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tap(tester, 'Limited edition PS5 console');
     expect(tester.takeException(), isNull);
   });

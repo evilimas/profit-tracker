@@ -10,26 +10,55 @@ enum Category {
   final String label;
 }
 
+/// Where an unsold item is in the repair.
+enum Stage {
+  toFix('To fix'),
+  ready('Ready to sell');
+
+  const Stage(this.label);
+  final String label;
+}
+
 DateTime dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
+
+int _daysBetween(DateTime from, DateTime to) => DateTime.utc(
+  to.year,
+  to.month,
+  to.day,
+).difference(DateTime.utc(from.year, from.month, from.day)).inDays;
 
 String _encodeDate(DateTime d) =>
     dateOnly(d).toIso8601String().substring(0, 10);
 
 /// A part or other cost that belongs to one trade.
 class Expense {
-  const Expense({required this.id, required this.name, required this.cents});
+  const Expense({
+    required this.id,
+    required this.name,
+    required this.cents,
+    this.savedAt = 0,
+  });
 
   factory Expense.fromJson(Map<String, dynamic> j) => Expense(
     id: j['id'] as String,
     name: j['name'] as String,
     cents: j['cents'] as int,
+    savedAt: j['savedAt'] as int? ?? 0,
   );
 
   final String id;
   final String name;
   final int cents;
 
-  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'cents': cents};
+  /// When it was last saved, in milliseconds. Zero for parts from version 1.0.
+  final int savedAt;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'cents': cents,
+    'savedAt': savedAt,
+  };
 }
 
 class Sale {
@@ -59,6 +88,8 @@ class Trade {
     required this.category,
     required this.buyCents,
     required DateTime boughtOn,
+    this.stage = Stage.toFix,
+    this.askCents,
     this.note = '',
     this.expenses = const [],
     this.sale,
@@ -70,6 +101,8 @@ class Trade {
     category: Category.values.asNameMap()[j['category']] ?? Category.other,
     buyCents: j['buyCents'] as int,
     boughtOn: DateTime.parse(j['boughtOn'] as String),
+    stage: Stage.values.asNameMap()[j['stage']] ?? Stage.toFix,
+    askCents: j['askCents'] as int?,
     note: j['note'] as String? ?? '',
     expenses: [
       for (final e in j['expenses'] as List)
@@ -85,6 +118,10 @@ class Trade {
   final Category category;
   final int buyCents;
   final DateTime boughtOn;
+  final Stage stage;
+
+  /// What the person hopes to sell it for.
+  final int? askCents;
   final String note;
   final List<Expense> expenses;
   final Sale? sale;
@@ -97,19 +134,27 @@ class Trade {
 
   int? get profitCents => sale == null ? null : sale!.cents - costCents;
 
-  int? get daysToSell => sale == null
+  /// Profit as a percentage of what the trade cost.
+  int? get returnPercent => sale == null || costCents == 0
       ? null
-      : DateTime.utc(sale!.soldOn.year, sale!.soldOn.month, sale!.soldOn.day)
-            .difference(
-              DateTime.utc(boughtOn.year, boughtOn.month, boughtOn.day),
-            )
-            .inDays;
+      : (profitCents! * 100 / costCents).round();
+
+  /// Profit if an unsold item goes for its asking price.
+  int? get expectedProfitCents =>
+      isSold || askCents == null ? null : askCents! - costCents;
+
+  int? get daysToSell =>
+      sale == null ? null : _daysBetween(boughtOn, sale!.soldOn);
+
+  int daysInStock(DateTime now) => _daysBetween(boughtOn, now);
 
   Trade copyWith({
     String? name,
     Category? category,
     int? buyCents,
     DateTime? boughtOn,
+    Stage? stage,
+    int? Function()? askCents,
     String? note,
     List<Expense>? expenses,
     Sale? Function()? sale,
@@ -119,6 +164,8 @@ class Trade {
     category: category ?? this.category,
     buyCents: buyCents ?? this.buyCents,
     boughtOn: boughtOn ?? this.boughtOn,
+    stage: stage ?? this.stage,
+    askCents: askCents == null ? this.askCents : askCents(),
     note: note ?? this.note,
     expenses: expenses ?? this.expenses,
     sale: sale == null ? this.sale : sale(),
@@ -130,6 +177,8 @@ class Trade {
     'category': category.name,
     'buyCents': buyCents,
     'boughtOn': _encodeDate(boughtOn),
+    'stage': stage.name,
+    'askCents': askCents,
     'note': note,
     'expenses': [for (final e in expenses) e.toJson()],
     'sale': sale?.toJson(),

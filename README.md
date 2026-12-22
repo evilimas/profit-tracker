@@ -5,7 +5,9 @@ controllers and consoles. Built with Flutter.
 
 - Each item you buy is its own trade, even when you buy several at once.
 - Add parts to a trade and they come off its profit.
+- Mark each item as To fix or Ready to sell, and set an asking price to see what you would make.
 - Mark a trade as sold to see what you made on it.
+- Search, filter and sort trades, and set a monthly profit goal.
 - Overview shows profit for this month, this year or all time, by month and by type.
 
 Trades are stored only on the phone. Settings has backup and restore.

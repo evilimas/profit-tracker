@@ -21,6 +21,11 @@ class _TradeFormState extends State<TradeForm> {
   late final _price = TextEditingController(
     text: widget.trade == null ? '' : centsToInput(widget.trade!.buyCents),
   );
+  late final _ask = TextEditingController(
+    text: widget.trade?.askCents == null
+        ? ''
+        : centsToInput(widget.trade!.askCents!),
+  );
   late final _note = TextEditingController(text: widget.trade?.note);
   late Category _category = widget.trade?.category ?? Category.ps5Controller;
   late DateTime _boughtOn = widget.trade?.boughtOn ?? dateOnly(DateTime.now());
@@ -34,6 +39,7 @@ class _TradeFormState extends State<TradeForm> {
   void dispose() {
     _name.dispose();
     _price.dispose();
+    _ask.dispose();
     _note.dispose();
     super.dispose();
   }
@@ -44,6 +50,7 @@ class _TradeFormState extends State<TradeForm> {
     final name = typed.isEmpty ? _category.label : typed;
     final cents = parseCents(_price.text)!;
     final note = _note.text.trim();
+    final ask = parseCents(_ask.text);
     setState(() => _saving = true);
     final ok = await trySave(context, () async {
       if (_editing) {
@@ -53,6 +60,7 @@ class _TradeFormState extends State<TradeForm> {
           category: _category,
           buyCents: cents,
           boughtOn: _boughtOn,
+          askCents: ask,
           note: note,
         );
       } else {
@@ -63,13 +71,14 @@ class _TradeFormState extends State<TradeForm> {
               ? splitCents(cents, _count)
               : List.filled(_count, cents),
           boughtOn: _boughtOn,
+          askCents: ask,
           note: note,
         );
       }
     });
     if (!mounted) return;
     setState(() => _saving = false);
-    if (ok) popIfCurrent(context);
+    if (ok) popIfCurrent(context, true);
   }
 
   @override
@@ -188,6 +197,15 @@ class _TradeFormState extends State<TradeForm> {
                   ],
                 ),
               ],
+              gap,
+              AmountField(
+                controller: _ask,
+                label: _count > 1
+                    ? 'Want to sell each for (optional)'
+                    : 'Want to sell for (optional)',
+                currency: widget.store.currency,
+                optional: true,
+              ),
               gap,
               DateField(
                 label: 'Bought on',

@@ -116,14 +116,23 @@ class TradeScreen extends StatelessWidget {
                 trade.isSold
                     ? '${trade.category.label}, sold '
                           '${_soldAfter(trade.daysToSell!)}'
-                    : '${trade.category.label}, in stock',
+                    : '${trade.category.label}, in stock '
+                          '${_heldFor(trade.daysInStock(DateTime.now()))}',
                 style: TextStyle(
                   fontSize: 16,
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
               ),
-              const SizedBox(height: 20),
+              if (!trade.isSold) ...[
+                const SizedBox(height: 16),
+                _StagePicker(store: store, trade: trade),
+              ],
+              const SizedBox(height: 16),
               _Receipt(store: store, trade: trade),
+              if (!trade.isSold) ...[
+                const SizedBox(height: 12),
+                _AskPanel(store: store, trade: trade),
+              ],
               if (trade.note.isNotEmpty) ...[
                 const SizedBox(height: 20),
                 Text('Note', style: Theme.of(context).textTheme.titleMedium),
@@ -140,8 +149,76 @@ class TradeScreen extends StatelessWidget {
     },
   );
 
+  static String _heldFor(int days) =>
+      days <= 0 ? 'since today' : 'for ${plural(days, 'day')}';
+
   static String _soldAfter(int days) =>
       days <= 0 ? 'the same day' : 'after ${plural(days, 'day')}';
+}
+
+class _StagePicker extends StatelessWidget {
+  const _StagePicker({required this.store, required this.trade});
+  final TradeStore store;
+  final Trade trade;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: 8,
+    children: [
+      for (final s in Stage.values)
+        ChoiceChip(
+          avatar: Icon(
+            s.icon,
+            size: 18,
+            color: s == trade.stage
+                ? Theme.of(context).colorScheme.onPrimary
+                : Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+          label: Text(s.label),
+          selected: s == trade.stage,
+          onSelected: (_) =>
+              trySave(context, () => store.setStage(trade.id, s)),
+        ),
+    ],
+  );
+}
+
+class _AskPanel extends StatelessWidget {
+  const _AskPanel({required this.store, required this.trade});
+  final TradeStore store;
+  final Trade trade;
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    final ask = trade.askCents;
+    String money(int c) => formatMoney(c, store.currency);
+    return Panel(
+      padding: EdgeInsets.zero,
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+        title: Text(
+          ask == null ? 'Set an asking price' : 'Asking ${money(ask)}',
+        ),
+        subtitle: Text(
+          ask == null
+              ? 'See what you would make before you sell'
+              : outcomeText(trade.expectedProfitCents!, store.currency),
+          style: TextStyle(color: muted, fontSize: 15),
+        ),
+        trailing: Icon(Icons.edit_outlined, size: 20, color: muted),
+        onTap: () => showAmountSheet(
+          context,
+          title: 'Asking price',
+          label: 'Want to sell for',
+          currency: store.currency,
+          current: ask,
+          clearLabel: 'Remove asking price',
+          onSave: (cents) => store.setAsk(trade.id, cents),
+        ),
+      ),
+    );
+  }
 }
 
 class _Receipt extends StatelessWidget {
@@ -223,6 +300,18 @@ class _Receipt extends StatelessWidget {
                   ],
                 ),
               ),
+              if (trade.returnPercent case final percent?)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+                  child: Text(
+                    '${percentText(percent)} on what you spent',
+                    textAlign: TextAlign.end,
+                    style: TextStyle(
+                      fontSize: 15,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
             ],
           ),
         ),

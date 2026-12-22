@@ -5,9 +5,11 @@ import 'package:material_ui/material_ui.dart';
 
 import 'money.dart';
 import 'settings_screen.dart';
+import 'sheets.dart';
 import 'stats.dart';
 import 'store.dart';
 import 'theme.dart';
+import 'trade_screen.dart';
 import 'widgets.dart';
 
 class OverviewScreen extends StatefulWidget {
@@ -84,41 +86,196 @@ class _OverviewScreenState extends State<OverviewScreen> {
               '${plural(s.soldCount, 'trade')} sold',
               style: const TextStyle(fontSize: 17),
             ),
-            const SizedBox(height: 20),
-            _Row('Money from sales', money(s.revenueCents)),
-            _Row('Paid for those items', money(s.soldCostCents - s.partsCents)),
-            _Row('Parts for those items', money(s.partsCents)),
-            _Row(
-              'Average per trade',
-              formatMoney(s.averageProfitCents, store.currency, signed: true),
-            ),
-            _Row(
-              'In stock now (${s.stockCount})',
-              money(s.stockCents),
-              last: true,
-            ),
-            const SizedBox(height: 32),
-            Text('Profit by month, last 6 months', style: heading),
             const SizedBox(height: 16),
-            _MonthChart(
-              months: monthlyProfit(trades, now: now),
-              currency: store.currency,
+            _GoalPanel(store: store, now: now),
+            const SizedBox(height: 12),
+            Panel(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: Column(
+                children: [
+                  _Row('Money from sales', money(s.revenueCents)),
+                  _Row(
+                    'Paid for those items',
+                    money(s.soldCostCents - s.partsCents),
+                  ),
+                  _Row('Parts for those items', money(s.partsCents)),
+                  _Row(
+                    'Average per trade',
+                    formatMoney(
+                      s.averageProfitCents,
+                      store.currency,
+                      signed: true,
+                    ),
+                  ),
+                  _Row(
+                    'Return on what you spent',
+                    s.returnPercent == null
+                        ? '–'
+                        : percentText(s.returnPercent!),
+                  ),
+                  _Row(
+                    'Average time to sell',
+                    s.averageDaysToSell == null
+                        ? '–'
+                        : plural(s.averageDaysToSell!, 'day'),
+                    last: true,
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(height: 32),
+            if (s.best case final best?) ...[
+              const SizedBox(height: 12),
+              Panel(
+                padding: EdgeInsets.zero,
+                child: ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                  title: const Text('Best trade'),
+                  subtitle: Text(best.name),
+                  trailing: EndFigure(
+                    formatMoney(
+                      best.profitCents!,
+                      store.currency,
+                      signed: true,
+                    ),
+                    style: figureStyle.copyWith(
+                      fontSize: 22,
+                      color: Tones.of(context).text(
+                        best.profitCents!,
+                        Theme.of(context).colorScheme.onSurface,
+                      ),
+                    ),
+                  ),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => TradeScreen(store: store, id: best.id),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+            if (s.stockCount > 0) ...[
+              const SizedBox(height: 28),
+              Text('In stock now', style: heading),
+              const SizedBox(height: 12),
+              Panel(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 4,
+                ),
+                child: Column(
+                  children: [
+                    _Row(
+                      'Spent on ${plural(s.stockCount, 'item')}',
+                      money(s.stockCents),
+                    ),
+                    _Row(
+                      s.pricedCount == s.stockCount
+                          ? 'Profit at asking prices'
+                          : 'Profit at asking prices '
+                                '(${s.pricedCount} of ${s.stockCount} priced)',
+                      formatMoney(
+                        s.expectedCents,
+                        store.currency,
+                        signed: true,
+                      ),
+                      last: true,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 28),
+            Text('Profit by month, last 6 months', style: heading),
+            const SizedBox(height: 12),
+            Panel(
+              child: _MonthChart(
+                months: monthlyProfit(trades, now: now),
+                currency: store.currency,
+              ),
+            ),
+            const SizedBox(height: 28),
             Text(
               'Profit by type, ${_period.label.toLowerCase()}',
               style: heading,
             ),
             const SizedBox(height: 12),
             if (byType.isEmpty)
-              const Text('Sold trades will show up here.')
+              const Panel(child: Text('Sold trades will show up here.'))
             else
-              _TypeBars(rows: byType, currency: store.currency),
+              Panel(
+                child: _TypeBars(rows: byType, currency: store.currency),
+              ),
           ],
         ),
       );
     },
   );
+}
+
+class _GoalPanel extends StatelessWidget {
+  const _GoalPanel({required this.store, required this.now});
+  final TradeStore store;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final goal = store.goalCents;
+    final month = Stats.of(
+      store.trades,
+      period: Period.month,
+      now: now,
+    ).profitCents;
+    String money(int c) => formatMoney(c, store.currency);
+    return Panel(
+      padding: EdgeInsets.zero,
+      child: InkWell(
+        onTap: () => showAmountSheet(
+          context,
+          title: 'Monthly goal',
+          label: 'Profit you want each month',
+          currency: store.currency,
+          current: goal,
+          clearLabel: 'Remove goal',
+          onSave: store.setGoal,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      goal == null
+                          ? 'Set a monthly goal'
+                          : '${money(month)} of ${money(goal)} this month',
+                      style: const TextStyle(fontSize: 17),
+                    ),
+                  ),
+                  Icon(
+                    Icons.edit_outlined,
+                    size: 20,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ],
+              ),
+              if (goal != null) ...[
+                const SizedBox(height: 10),
+                GoalBar(
+                  profitCents: month,
+                  goalCents: goal,
+                  fill: scheme.primary,
+                  track: scheme.outlineVariant,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _Row extends StatelessWidget {
