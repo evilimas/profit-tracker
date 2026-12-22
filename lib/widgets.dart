@@ -1,0 +1,158 @@
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'models.dart';
+import 'money.dart';
+
+String shortDate(DateTime d) => DateFormat('d MMM yyyy').format(d);
+
+String plural(int n, String one, [String? many]) =>
+    '$n ${n == 1 ? one : many ?? '${one}s'}';
+
+extension CategoryIcon on Category {
+  IconData get icon => switch (this) {
+    Category.console => Icons.videogame_asset_outlined,
+    Category.other => Icons.build_outlined,
+    _ => Icons.sports_esports_outlined,
+  };
+}
+
+/// Runs a change and tells the person if it could not be stored.
+/// Returns whether it worked.
+Future<bool> trySave(BuildContext context, Future<void> Function() save) async {
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    await save();
+    return true;
+  } catch (_) {
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text(
+          'That could not be saved. Check that your phone has free space, '
+          'then try again.',
+        ),
+      ),
+    );
+    return false;
+  }
+}
+
+String? amountError(String? text) =>
+    parseCents(text ?? '') == null ? 'Enter an amount, like 25 or 25.50' : null;
+
+class AmountField extends StatelessWidget {
+  const AmountField({
+    super.key,
+    required this.controller,
+    required this.label,
+    required this.currency,
+    this.autofocus = false,
+    this.onChanged,
+  });
+
+  final TextEditingController controller;
+  final String label;
+  final String currency;
+  final bool autofocus;
+  final ValueChanged<String>? onChanged;
+
+  @override
+  Widget build(BuildContext context) => TextFormField(
+    controller: controller,
+    autofocus: autofocus,
+    onChanged: onChanged,
+    validator: amountError,
+    autovalidateMode: AutovalidateMode.onUnfocus,
+    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+    inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[\d.,\s]'))],
+    decoration: InputDecoration(labelText: label, prefixText: '$currency '),
+  );
+}
+
+class DateField extends StatelessWidget {
+  const DateField({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.onChanged,
+    this.first,
+  });
+
+  final String label;
+  final DateTime value;
+  final DateTime? first;
+  final ValueChanged<DateTime> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    child: InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () async {
+        final today = dateOnly(DateTime.now());
+        final earliest = first ?? DateTime(2000);
+        final latest = value.isAfter(today) ? value : today;
+        final picked = await showDatePicker(
+          context: context,
+          initialDate: value.isBefore(earliest) ? earliest : value,
+          firstDate: earliest,
+          lastDate: latest.isBefore(earliest) ? earliest : latest,
+        );
+        if (picked != null) onChanged(picked);
+      },
+      child: InputDecorator(
+        decoration: InputDecoration(
+          labelText: label,
+          suffixIcon: const Icon(Icons.calendar_today_outlined, size: 20),
+        ),
+        child: Text(shortDate(value)),
+      ),
+    ),
+  );
+}
+
+/// Content for a bottom sheet that stays above the keyboard.
+class SheetBody extends StatelessWidget {
+  const SheetBody({super.key, required this.title, required this.children});
+  final String title;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+    child: SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(title, style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 20),
+            ...children,
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// A figure at the end of a row. It shrinks before it can push the row's
+/// label off the screen, which matters when the phone uses large text.
+class EndFigure extends StatelessWidget {
+  const EndFigure(this.text, {super.key, this.style});
+  final String text;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: BoxConstraints(
+      maxWidth: MediaQuery.sizeOf(context).width * 0.4,
+    ),
+    child: FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Text(text, style: style),
+    ),
+  );
+}

@@ -1,0 +1,37 @@
+# Flip Tracker
+
+An Android app for tracking what you make from buying, fixing and selling
+controllers and consoles. Built with Flutter.
+
+- Each item you buy is its own trade, even when you buy several at once.
+- Add parts to a trade and they come off its profit.
+- Mark a trade as sold to see what you made on it.
+- Overview shows profit for this month, this year or all time, by month and by type.
+
+Trades are stored only on the phone. Settings has backup and restore.
+
+## Run and test
+
+```sh
+flutter pub get
+flutter test
+flutter run
+```
+
+## Build the app file
+
+```sh
+flutter build apk --release
+```
+
+The result is `build/app/outputs/flutter-apk/app-release.apk`.
+
+To sign it with the release key, create `android/key.properties` with
+`storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Android only
+installs an update over the old version when both are signed with the same key.
+
+## Code
+
+- `lib/models.dart`, `lib/stats.dart`, `lib/money.dart`: trades and all the calculations
+- `lib/store.dart`: saving, loading and backups
+- `lib/*_screen.dart`, `lib/trade_form.dart`, `lib/sheets.dart`: the screens
