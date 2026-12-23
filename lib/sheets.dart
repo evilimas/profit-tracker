@@ -69,7 +69,7 @@ class _MoveSheetState extends State<_MoveSheet> {
   @override
   Widget build(BuildContext context) {
     final all = widget.store.trades;
-    final lots = groupLots(all.reversed.toList(), all);
+    final lots = sortLots(groupLots(pickTrades(all), all), SortBy.newest);
     final alone = lots.any(
       (l) => l.id == widget.item.lotId && l.items.length == 1,
     );

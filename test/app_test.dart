@@ -1,6 +1,7 @@
 import 'package:flip_tracker/main.dart';
 import 'package:flip_tracker/models.dart';
 import 'package:flip_tracker/store.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -98,6 +99,77 @@ void main() {
     expect(store.trades, isEmpty);
     await tap(tester, 'Undo');
     expect(find.text('Pad'), findsOneWidget);
+  });
+
+  testWidgets('something bought long ago goes below newer buys', (
+    tester,
+  ) async {
+    await open(tester);
+    Future<void> buy(String name, DateTime on) => store.addBuys(
+      name: name,
+      category: Category.ps5Controller,
+      prices: [1000],
+      boughtOn: on,
+    );
+    await buy('Recent', DateTime.now());
+    await buy('Old', DateTime(2020, 5, 3));
+    await tester.pumpAndSettle();
+    double top(String name) => tester.getTopLeft(find.text(name)).dy;
+    expect(top('Recent'), lessThan(top('Old')));
+
+    await tester.tap(find.byTooltip('Sort'));
+    await tester.pumpAndSettle();
+    await tap(tester, 'Last added');
+    expect(top('Old'), lessThan(top('Recent')));
+
+    await tester.tap(find.byTooltip('Bought when'));
+    await tester.pumpAndSettle();
+    await tap(tester, 'This year');
+    expect(find.text('Old'), findsNothing);
+    expect(find.text('Recent'), findsOneWidget);
+    expect(find.text('All 1'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Show any date'));
+    await tester.pumpAndSettle();
+    expect(find.text('Old'), findsOneWidget);
+  });
+
+  testWidgets('own dates can be chosen, on a readable calendar', (
+    tester,
+  ) async {
+    // The test font is far wider than the real one and overflows the calendar.
+    final font = FontLoader('Barlow')
+      ..addFont(rootBundle.load('assets/fonts/Barlow-Bold.ttf'));
+    await tester.runAsync(font.load);
+    await open(tester, textScale: 1.3);
+    final today = dateOnly(DateTime.now());
+    Future<void> buy(String name, DateTime on) => store.addBuys(
+      name: name,
+      category: Category.ps5Controller,
+      prices: [1000],
+      boughtOn: on,
+    );
+    await buy('Recent', today);
+    await buy('Old', DateTime(2020, 5, 3));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Bought when'));
+    await tester.pumpAndSettle();
+    await tap(tester, 'Choose dates…');
+    final calendar = tester.widget<Scaffold>(
+      find.ancestor(
+        of: find.text('Bought between'),
+        matching: find.byType(Scaffold),
+      ),
+    );
+    final theme = Theme.of(tester.element(find.text('Bought between')));
+    expect(calendar.backgroundColor, theme.colorScheme.surface);
+
+    await tap(tester, '${today.day}');
+    await tap(tester, '${today.day}');
+    await tap(tester, 'Show');
+    expect(find.text('Recent'), findsOneWidget);
+    expect(find.text('Old'), findsNothing);
+    expect(find.byTooltip('Show any date'), findsOneWidget);
   });
 
   testWidgets('the list can show one status at a time', (tester) async {

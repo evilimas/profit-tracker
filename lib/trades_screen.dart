@@ -14,6 +14,18 @@ import 'trade_list.dart';
 import 'trade_screen.dart';
 import 'widgets.dart';
 
+/// The choices in the date menu.
+enum _When {
+  any('Any date'),
+  thisMonth('This month'),
+  lastMonth('Last month'),
+  thisYear('This year'),
+  pick('Choose dates…');
+
+  const _When(this.label);
+  final String label;
+}
+
 class TradesScreen extends StatefulWidget {
   const TradesScreen({super.key, required this.store});
   final TradeStore store;
@@ -29,6 +41,8 @@ class TradesScreenState extends State<TradesScreen> {
   Kind _kind = Kind.all;
   Show _show = Show.all;
   SortBy _sort = SortBy.newest;
+  _When _when = _When.any;
+  DateSpan? _bought;
 
   TradeStore get store => widget.store;
 
@@ -39,6 +53,8 @@ class TradesScreenState extends State<TradesScreen> {
       _searching = false;
       _kind = Kind.all;
       _show = Show.all;
+      _when = _When.any;
+      _bought = null;
     });
   }
 
@@ -58,9 +74,48 @@ class TradesScreenState extends State<TradesScreen> {
     }
   }
 
+  Future<void> _chooseWhen(_When when) async {
+    final now = DateTime.now();
+    final DateSpan? span;
+    switch (when) {
+      case _When.any:
+        span = null;
+      case _When.thisMonth:
+        span = DateSpan.thisMonth(now);
+      case _When.lastMonth:
+        span = DateSpan.lastMonth(now);
+      case _When.thisYear:
+        span = DateSpan.thisYear(now);
+      case _When.pick:
+        final today = dateOnly(now);
+        final picked = await showDateRangePicker(
+          context: context,
+          firstDate: DateTime(2000),
+          lastDate: today,
+          currentDate: today,
+          helpText: 'Bought between',
+          saveText: 'Show',
+        );
+        if (picked == null || !mounted) return;
+        span = DateSpan(picked.start, picked.end);
+    }
+    setState(() {
+      _when = when;
+      _bought = span;
+    });
+  }
+
+  String get _boughtText {
+    final span = _bought!;
+    if (_when != _When.pick) return 'Bought ${_when.label.toLowerCase()}';
+    if (span.from == span.to) return 'Bought ${shortDate(span.from)}';
+    return 'Bought ${shortDate(span.from)} to ${shortDate(span.to)}';
+  }
+
   String get _nothingText {
     final query = _search.text.trim();
     if (query.isNotEmpty) return 'Nothing matches "$query".';
+    if (_bought != null) return 'Nothing here was bought in that time.';
     final what = switch (_kind) {
       Kind.all => 'Nothing',
       Kind.controllers => 'No controllers',
@@ -86,6 +141,7 @@ class TradesScreenState extends State<TradesScreen> {
             store.trades,
             kind: _kind,
             show: _show,
+            bought: _bought,
             sort: _sort,
             query: _search.text,
           ),
@@ -159,7 +215,7 @@ class TradesScreenState extends State<TradesScreen> {
 
   Widget _filters(BuildContext context) {
     final onMat = Tones.of(context).onMat;
-    final inKind = store.trades.where(_kind.includes).toList();
+    final inKind = pickTrades(store.trades, kind: _kind, bought: _bought);
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 8, 4, 8),
       child: Column(
@@ -192,6 +248,17 @@ class TradesScreenState extends State<TradesScreen> {
                 icon: Icon(_searching ? Icons.close : Icons.search),
                 onPressed: _toggleSearch,
               ),
+              PopupMenuButton<_When>(
+                tooltip: 'Bought when',
+                iconColor: onMat,
+                icon: const Icon(Icons.calendar_month_outlined),
+                initialValue: _when,
+                onSelected: _chooseWhen,
+                itemBuilder: (_) => [
+                  for (final w in _When.values)
+                    PopupMenuItem(value: w, child: Text(w.label)),
+                ],
+              ),
               PopupMenuButton<SortBy>(
                 tooltip: 'Sort',
                 iconColor: onMat,
@@ -205,6 +272,15 @@ class TradesScreenState extends State<TradesScreen> {
               ),
             ],
           ),
+          if (_bought != null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: InputChip(
+                label: Text(_boughtText),
+                deleteButtonTooltipMessage: 'Show any date',
+                onDeleted: () => _chooseWhen(_When.any),
+              ),
+            ),
           if (_searching)
             Padding(
               padding: const EdgeInsets.fromLTRB(0, 4, 10, 4),
