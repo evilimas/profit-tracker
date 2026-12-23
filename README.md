@@ -7,7 +7,7 @@ controllers and consoles. Built with Flutter.
 - Add parts to a trade and they come off its profit.
 - Mark each item as To fix or Ready to sell, and set an asking price to see what you would make.
 - Mark a trade as sold to see what you made on it.
-- Search, filter and sort trades, and set a monthly profit goal.
+- Trades are listed by the date they were bought. Search, sort, and filter them by status or date, and set a monthly profit goal.
 - Tabs split controllers, consoles and everything else, each with its own totals.
 - Overview shows profit for this month, this year or all time, by month and by type.
 

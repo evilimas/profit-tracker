@@ -121,22 +121,38 @@ List<Lot> groupLots(List<Trade> shown, List<Trade> all) {
   ];
 }
 
-/// Puts trades in order by what the whole trade made. Other sorts already
-/// come out right from the order of the items.
+/// Puts trades in order by what the whole trade made or the date it shows,
+/// which its items can differ from. Other sorts already come out right from
+/// the order of the items.
 List<Lot> sortLots(List<Lot> lots, SortBy sort) {
-  if (sort != SortBy.profit) return lots;
-  int? value(Lot l) {
+  int? profit(Lot l) {
     if (l.soldCount > 0) return l.profitCents;
     final expected = [for (final t in l.items) ?t.expectedProfitCents];
     return expected.isEmpty ? null : expected.fold<int>(0, (a, b) => a + b);
   }
 
-  final order = {for (final (i, l) in lots.indexed) l.id: i};
-  return [...lots]..sort((a, b) {
-    final (x, y) = (value(a), value(b));
-    if (x == y) return order[a.id]!.compareTo(order[b.id]!);
+  int byProfit(Lot a, Lot b) {
+    final (x, y) = (profit(a), profit(b));
+    if (x == y) return 0;
     if (x == null) return 1;
     if (y == null) return -1;
     return y.compareTo(x);
+  }
+
+  final int Function(Lot, Lot) compare;
+  switch (sort) {
+    case SortBy.newest:
+      compare = (a, b) => b.boughtOn.compareTo(a.boughtOn);
+    case SortBy.oldest:
+      compare = (a, b) => a.boughtOn.compareTo(b.boughtOn);
+    case SortBy.profit:
+      compare = byProfit;
+    case SortBy.lastAdded || SortBy.longestInStock:
+      return lots;
+  }
+  final order = {for (final (i, l) in lots.indexed) l.id: i};
+  return [...lots]..sort((a, b) {
+    final c = compare(a, b);
+    return c != 0 ? c : order[a.id]!.compareTo(order[b.id]!);
   });
 }

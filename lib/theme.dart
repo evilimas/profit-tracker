@@ -223,6 +223,12 @@ ThemeData buildTheme(Brightness brightness) {
         borderRadius: BorderRadius.vertical(top: Radius.circular(10)),
       ),
     ),
+    // Without these the date range calendar takes the mat as its background.
+    datePickerTheme: DatePickerThemeData(
+      rangePickerBackgroundColor: tones.paper,
+      rangePickerHeaderBackgroundColor: tones.mat,
+      rangePickerHeaderForegroundColor: tones.onMat,
+    ),
     dialogTheme: DialogThemeData(shape: corner),
     popupMenuTheme: PopupMenuThemeData(shape: corner),
     dividerTheme: DividerThemeData(

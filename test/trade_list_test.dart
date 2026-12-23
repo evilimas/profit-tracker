@@ -36,12 +36,42 @@ void main() {
   ];
   String ids(List<Trade> l) => l.map((e) => e.id).join();
 
-  test('newest added comes first', () {
-    expect(ids(pickTrades(trades)), 'dcba');
+  test('the latest bought comes first, whenever it was added', () {
+    expect(ids(pickTrades(trades)), 'adbc');
+  });
+
+  test('bought on the same day, the last one added comes first', () {
+    expect(ids(pickTrades([t('a'), t('b'), t('c', day: 2)])), 'cba');
+  });
+
+  test('can also sort by oldest bought or last added', () {
+    expect(ids(pickTrades(trades, sort: SortBy.oldest)), 'cbda');
+    expect(ids(pickTrades(trades, sort: SortBy.lastAdded)), 'dcba');
+  });
+
+  test('can show only what was bought between two dates, both included', () {
+    final span = DateSpan(DateTime(2026, 1, 3), DateTime(2026, 1, 5));
+    expect(ids(pickTrades(trades, bought: span)), 'db');
+  });
+
+  test('the ready-made date choices follow the calendar', () {
+    final now = DateTime(2026, 1, 15, 18);
+    expect(
+      DateSpan.thisMonth(now),
+      DateSpan(DateTime(2026, 1), DateTime(2026, 1, 31)),
+    );
+    expect(
+      DateSpan.lastMonth(now),
+      DateSpan(DateTime(2025, 12), DateTime(2025, 12, 31)),
+    );
+    expect(
+      DateSpan.thisYear(now),
+      DateSpan(DateTime(2026), DateTime(2026, 12, 31)),
+    );
   });
 
   test('can show one status at a time', () {
-    expect(ids(pickTrades(trades, show: Show.stock)), 'ba');
+    expect(ids(pickTrades(trades, show: Show.stock)), 'ab');
     expect(ids(pickTrades(trades, show: Show.toFix)), 'a');
     expect(ids(pickTrades(trades, show: Show.ready)), 'b');
     expect(ids(pickTrades(trades, show: Show.sold)), 'dc');

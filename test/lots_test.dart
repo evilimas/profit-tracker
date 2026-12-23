@@ -180,4 +180,26 @@ void main() {
     final lots = sortLots(groupLots(store.trades, store.trades), SortBy.profit);
     expect(lots.map((l) => l.id), [b[0].lotId, a[0].lotId]);
   });
+
+  test('trades sort by the date the trade shows', () {
+    Trade item(String id, String lot, int day) => Trade(
+      id: id,
+      name: id,
+      category: Category.other,
+      buyCents: 100,
+      boughtOn: DateTime(2026, 1, day),
+      lotId: lot,
+    );
+    // The second item of x has a later date than the trade itself.
+    final all = [item('a', 'x', 2), item('b', 'x', 9), item('c', 'y', 5)];
+    List<String> order(SortBy sort) => [
+      for (final l in sortLots(
+        groupLots(pickTrades(all, sort: sort), all),
+        sort,
+      ))
+        l.id,
+    ];
+    expect(order(SortBy.newest), ['y', 'x']);
+    expect(order(SortBy.oldest), ['x', 'y']);
+  });
 }

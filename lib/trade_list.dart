@@ -40,7 +40,9 @@ enum Show {
 }
 
 enum SortBy {
-  newest('Newest first'),
+  newest('Newest bought'),
+  oldest('Oldest bought'),
+  lastAdded('Last added'),
   profit('Highest profit'),
   longestInStock('Longest in stock');
 
@@ -48,26 +50,64 @@ enum SortBy {
   final String label;
 }
 
+/// A stretch of whole days, with both ends included.
+class DateSpan {
+  DateSpan(DateTime from, DateTime to)
+    : from = dateOnly(from),
+      to = dateOnly(to);
+
+  // Day 0 of a month is the last day of the month before it.
+  DateSpan.thisMonth(DateTime now)
+    : this(DateTime(now.year, now.month), DateTime(now.year, now.month + 1, 0));
+  DateSpan.lastMonth(DateTime now)
+    : this(DateTime(now.year, now.month - 1), DateTime(now.year, now.month, 0));
+  DateSpan.thisYear(DateTime now)
+    : this(DateTime(now.year), DateTime(now.year, 12, 31));
+
+  final DateTime from;
+  final DateTime to;
+
+  bool contains(DateTime day) => !day.isBefore(from) && !day.isAfter(to);
+
+  @override
+  bool operator ==(Object other) =>
+      other is DateSpan && other.from == from && other.to == to;
+
+  @override
+  int get hashCode => Object.hash(from, to);
+}
+
 /// Filters, searches and sorts. [trades] is in the order they were added.
 List<Trade> pickTrades(
   List<Trade> trades, {
   Kind kind = Kind.all,
   Show show = Show.all,
+  DateSpan? bought,
   SortBy sort = SortBy.newest,
   String query = '',
 }) {
   final wanted = query.trim().toLowerCase();
   final list = [
     for (final t in trades.reversed)
-      if (kind.includes(t) && show.includes(t) && _matches(t, wanted)) t,
+      if (kind.includes(t) &&
+          show.includes(t) &&
+          (bought?.contains(t.boughtOn) ?? true) &&
+          _matches(t, wanted))
+        t,
   ];
   // Positions break ties, because Dart's sort may reorder equal items.
   final position = {for (final (i, t) in list.indexed) t.id: i};
   int byPosition(Trade a, Trade b) =>
       position[a.id]!.compareTo(position[b.id]!);
   switch (sort) {
-    case SortBy.newest:
+    case SortBy.lastAdded:
       break;
+    case SortBy.newest || SortBy.oldest:
+      final way = sort == SortBy.newest ? -1 : 1;
+      list.sort((a, b) {
+        final byDate = way * a.boughtOn.compareTo(b.boughtOn);
+        return byDate != 0 ? byDate : byPosition(a, b);
+      });
     case SortBy.profit:
       int? value(Trade t) => t.profitCents ?? t.expectedProfitCents;
       list.sort((a, b) {
